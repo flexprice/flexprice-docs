@@ -86,7 +86,7 @@ Response: the new price object (`id` will be different from the original).
 
 ## Syncing the Change to Existing Subscribers
 
-After a pricing field update, existing subscriptions are **not automatically updated**. You must run the price sync workflow to propagate the new price to all active subscribers on the plan.
+After a pricing field update, existing subscriptions are **not automatically updated**. You must run the price sync workflow to propagate the new price to all active subscribers on the plan. The sync moves usage prices only: for a fixed price, read [What Sync Does After a Price Update](#what-sync-does-after-a-price-update) before you sync.
 
 ### Why Manual Sync?
 
@@ -159,10 +159,14 @@ The workflow response doesn't report how many line items changed. To spot-check 
 
 When you update a price, the old price gets an `end_date` and a new price is created. The sync workflow:
 
-1. **Terminates** existing line items that reference the old price (their `end_date` is set to match the old price's `end_date`)
-2. **Creates** new line items for the new price on all subscriptions that don't have one yet
+1. **Terminates** existing line items that reference the old price, fixed or usage (their `end_date` is set to match the old price's `end_date`)
+2. **Creates** new line items for the new price on all subscriptions that don't have one yet, for usage prices only
 
 Subscriptions with **overridden** line items (custom pricing) are **not affected** — their line items point to subscription-scoped prices, not the plan price you just updated.
+
+<Warning>
+  After you change a fixed price, a subscription that the sync processes loses the old fixed charge and doesn't get the new one. Move existing subscribers to a new fixed amount with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item) before you sync: a line item updated that way points to a price of its own, which the sync leaves alone.
+</Warning>
 
 ## Using `effective_from`
 
