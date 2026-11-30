@@ -1,0 +1,117 @@
+---
+title: "Can Flexprice Handle HeyGen's Pricing?"
+sidebarTitle: "HeyGen Pricing"
+description: "Model HeyGen Creator monthly subscription pricing in Flexprice"
+---
+
+HeyGen Creator charges $29 per month for a solo account and includes 600 credits each month. This guide models the subscription fee in Flexprice and keeps track of which unused credits can carry into the next cycle.
+
+<Frame caption="HeyGen individual plan comparison with monthly billing selected from the official site, 2026-11-30. This guide models only Creator monthly subscription.">
+  <img src="/images/pricing-teardowns/heygen/heygen-plan-comparison-2026-11-30.png" alt="HeyGen individual Free, Creator and Pro cards with monthly Creator at $29 and 600 credits" />
+</Frame>
+
+[View the official pricing page](https://www.heygen.com/pricing).
+
+**Scope:** One USD Creator account with monthly web billing and an application-calculated credit rollover.
+
+**Not modeled:** Annual billing, app-store purchases, higher tiers, prorated upgrades, feature-specific credit rates, automated credit debiting, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | AI video creation |
+| Buyer | Solo video creators |
+| Sales motion | Self-serve |
+| Billing mechanics | Fixed monthly fee; One-cycle credit rollover |
+
+## What HeyGen charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Creator subscription | $29 per month on monthly billing | Use one fixed monthly charge at the start of each paid term |
+| Included balance | 600 credits each month on Creator | Keep a separate 600-credit allocation per cycle |
+| Credit expiration | Unused plan credits roll over for one additional cycle while the account remains paid | Keep the originating cycle so older credits expire on schedule |
+
+## Design takeaways
+
+1. **Record when each allocation was granted.** One balance with no dates cannot distinguish unused credits that can roll over from credits that have already rolled over. Keep the origin period on each allocation. [Published terms](https://help.heygen.com/en/articles/15126059-how-to-use-credits-on-heygen).
+2. **Keep credit exhaustion out of invoice rating.** Creator users cannot purchase one-time credit packs. If they need more credits, the upgrade is a separate plan change. Keep the $29 charge independent of credit consumption. [Published terms](https://help.heygen.com/en/articles/15126059-how-to-use-credits-on-heygen).
+
+## How HeyGen's pricing maps to Flexprice
+
+| HeyGen concept | Flexprice configuration |
+| --- | --- |
+| Base charge | Fixed monthly price of $29.00 USD in advance |
+| Quantity | One per subscription |
+| Renewal | Monthly anniversary billing from paid signup |
+| Monthly credits | Application credit ledger with allocation and expiration dates |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "HeyGen Creator monthly subscription example",
+  "lookup_key": "heygen_pricing_example",
+  "description": "One USD Creator account with monthly web billing and an application-calculated credit rollover"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. The amount is USD for the whole billing period per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_heygen_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Creator monthly subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "29.00"
+}
+```
+
+Use the paying Creator account as the customer. Create one monthly subscription when the paid term begins.
+
+Use `POST /subscriptions` with the returned customer, plan, and price IDs. Select the price with `include_price_ids`. If you need to prepare the subscription ahead of the paid start, [save it as a draft](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) and activate it when billing begins. Creating an active advance-billed subscription can raise its opening invoice at creation.
+
+```json
+{
+  "customer_id": "cust_heygen_example",
+  "plan_id": "plan_heygen_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_heygen_example"
+  ]
+}
+```
+
+### Track the credit allowance
+
+When the first paid Creator billing cycle begins, grant 600 credits and record that cycle on the allocation in your application. At each paid renewal, discard unused credits that already rolled over, carry forward unused credits issued during the just-completed paid cycle, and grant 600 credits for the new cycle. Record one grant per account and billing cycle so retries don't add credits twice.
+
+## Worked bill
+
+Just before renewal, 120 credits remain from the current cycle and 35 remain from the cycle before that. The 35 expire, the 120 carry forward, and the new 600 are allocated. The available balance is **720 credits** and the renewal invoice has one **$29.00** charge before taxes.
+
+## Pricing sources
+
+- Creator monthly price, self-serve video plan and renewal FAQ. [HeyGen pricing](https://www.heygen.com/pricing).
+- 600 credits monthly and rollover limited to the next billing cycle for active paid monthly subscribers. [HeyGen credit rules](https://help.heygen.com/en/articles/15126059-how-to-use-credits-on-heygen).
+- Recurring subscription charges and cancellation terms. [HeyGen subscription terms](https://www.heygen.com/terms).
+
+Pricing checked on 2026-11-30.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

@@ -1,0 +1,117 @@
+---
+title: "Can Flexprice Handle Gamma's Pricing?"
+sidebarTitle: "Gamma Pricing"
+description: "Model Gamma Plus annual subscription pricing in Flexprice"
+---
+
+Gamma Plus charges $108 upfront for one seat on annual billing and adds 1,500 AI credits each month. This guide models the annual seat price in Flexprice and shows how Gamma's balance cap applies to the monthly credit refill.
+
+<Frame caption="Gamma Individual plan comparison with annual billing selected from the official site, 2026-11-30. This guide models only Plus annual subscription.">
+  <img src="/images/pricing-teardowns/gamma/gamma-plan-comparison-2026-11-30.png" alt="Gamma Individual cards with annual billing selected and Plus at $108 per year with 1,500 monthly credits" />
+</Frame>
+
+[View the official pricing page](https://gamma.app/pricing).
+
+**Scope:** One USD Plus seat on an Individual plan with annual billing and an application-calculated monthly credit balance.
+
+**Not modeled:** Monthly billing, multiple seats, plan changes, extra credits, taxes, and automated credit balance enforcement.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat; Credits |
+| Industry | Presentation and document creation |
+| Buyer | Individual creators |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual payment upfront; Monthly credit refill with a balance cap |
+
+## What Gamma charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Plus seat | $9 per month equivalent, billed as $108 upfront for one year | Set a $108 annual price for one seat |
+| Credit refill | 1,500 credits monthly on annual Plus | Keep the refill on a monthly schedule |
+| Rollover | Unused credits can accumulate up to 3,000 | Cap the available balance after each refill at 3,000 |
+
+## Design takeaways
+
+1. **Keep the charge and the refill on separate schedules.** One annual invoice and twelve monthly refill checkpoints represent the same subscription. Issuing all 18,000 credits at purchase would change how much the customer can spend in the first month. [Published terms](https://help.gamma.app/en/articles/8077107-how-can-i-upgrade-my-gamma-subscription).
+2. **Apply the limit to the balance.** A customer who brings 1,800 credits into the refill can gain only 1,200. A fixed 1,500-credit grant by itself would push that customer above the published cap. [Published terms](https://help.gamma.app/en/articles/8077107-how-can-i-upgrade-my-gamma-subscription).
+
+## How Gamma's pricing maps to Flexprice
+
+| Gamma concept | Flexprice configuration |
+| --- | --- |
+| Base charge | Fixed annual price of $108.00 USD in advance |
+| Quantity | One per subscription |
+| Renewal | Annual anniversary billing from paid signup |
+| Monthly credits | Application credit balance with a 3,000-credit cap |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Gamma Plus annual subscription example",
+  "lookup_key": "gamma_pricing_example",
+  "description": "One USD Plus seat on an Individual plan with annual billing and an application-calculated monthly credit balance"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. The amount is USD for the whole billing period per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_gamma_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Plus annual subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "108.00"
+}
+```
+
+Use the individual workspace payer as the customer. Create one subscription for the Plus seat.
+
+Use `POST /subscriptions` with the returned customer, plan, and price IDs. Select the price with `include_price_ids`. If you need to prepare the subscription ahead of the paid start, [save it as a draft](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) and activate it when billing begins. Creating an active advance-billed subscription can raise its opening invoice at creation.
+
+```json
+{
+  "customer_id": "cust_gamma_example",
+  "plan_id": "plan_gamma_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_gamma_example"
+  ]
+}
+```
+
+### Track the credit allowance
+
+Keep Gamma-style balances in your application. At a monthly refill, set the available balance to the smaller of 3,000 and the previous balance plus 1,500. Treat each refill as a single operation per seat and monthly period.
+
+## Worked bill
+
+The opening invoice is 12 × $9.00 = **$108.00** before taxes. If the balance is 1,800 just before a later refill, the new balance is min(3,000, 1,800 + 1,500) = **3,000 credits**. That refill adds 1,200 usable credits and leaves the annual invoice unchanged.
+
+## Pricing sources
+
+- Individual Plus annual price and included monthly credits. [Gamma pricing](https://gamma.app/pricing).
+- Per-user billing and monthly refill with a two-allocation balance cap even on annual Plus. [Gamma plan and credit terms](https://help.gamma.app/en/articles/8077107-how-can-i-upgrade-my-gamma-subscription).
+- Single payment upfront for 12 months. [Gamma billing options](https://help.gamma.app/en/articles/11048064-is-there-a-one-month-subscription-option-available).
+
+Pricing checked on 2026-11-30.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)
