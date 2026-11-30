@@ -12,8 +12,8 @@ eNACH runs through Razorpay. Setting up a mandate never collects money. The cust
 * **Setup:** you create a setup link for the customer, from the API, the dashboard or the customer portal. The customer opens it, picks their bank, and authorises the mandate.
 * **Confirmation:** the bank confirms the mandate. Until then the payment method shows **Awaiting bank confirmation** and can't be charged.
 * **Charging:** an invoice can be charged against an active mandate automatically, or from **Record payment → Charge saved method** in the dashboard.
-* **Processing:** while Razorpay awaits the bank's result, the payment response reports `payment_status: PENDING` and `submitted_for_processing: true`. The invoice dashboard separately labels it **Processing · eNACH mandate**.
-* **Result:** when the bank answers, the payment becomes `SUCCEEDED` or `FAILED`. A failed debit is not retried. Flexprice records the bank's reason and sends `invoice.payment.failed`.
+* **Processing:** after Flexprice submits the debit to Razorpay, the payment response reports `payment_status: PENDING` and `submitted_for_processing: true` while the debit is in flight. The invoice dashboard shows **Processing · eNACH mandate**.
+* **Result:** a debit can stay `PENDING` after the bank authorizes it. The payment becomes `SUCCEEDED` when Razorpay captures the debit or `FAILED` when Razorpay reports a failure. Flexprice does not automatically retry failed debits. It records the failure reason and sends `invoice.payment.failed`.
 
 <Frame>
   <img src="/images/docs/checkout/enach/invoice-processing.png" alt="Invoice header showing Processing · eNACH mandate" style={{ borderRadius: '0.5rem' }} />
@@ -114,7 +114,7 @@ Flexprice also checks unsettled debits with Razorpay every hour, so a missed Raz
 ## Limitations
 
 <Warning>
-  Razorpay's [eNACH FAQ](https://razorpay.com/docs/payments/recurring-payments/emandate/faqs.md) says some NPCI eNACH partner banks may take up to 2 days to complete registration. Debits initiated before the bank completes registration will fail. Wait at least 2 days before retrying a debit that failed because bank registration was incomplete.
+  Razorpay's [eNACH FAQ](https://razorpay.com/docs/payments/recurring-payments/emandate/faqs.md) advises waiting at least 2 days before retrying a first NPCI eNACH debit that failed because the partner bank was still completing registration. Follow the guidance for the specific error when available. If the bank tells the customer to contact their branch to complete registration, wait 5 working days. If the first debit on a recently registered mandate fails because the mandate is inactive, wait 5 days after that failure.
 </Warning>
 
 * **One attempt:** Flexprice does not automatically retry failed debits. Follow up with a payment link or ask for a new mandate. Razorpay's [eNACH FAQ](https://razorpay.com/docs/payments/recurring-payments/emandate/faqs.md) says a failed subsequent NPCI eNACH debit can be retried 3 days after receiving confirmation or rejection of the last payment.
