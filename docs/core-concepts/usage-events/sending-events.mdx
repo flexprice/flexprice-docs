@@ -125,10 +125,10 @@ curl --request POST \
 | Status | Meaning | What to do |
 | ------ | ------- | ---------- |
 | **`202`** | Accepted for processing | Nothing. While you integrate, confirm counts in the Event Debugger |
-| **`400`** | Malformed JSON, an invalid timestamp, more than 1000 events, or a body over 32 MiB rejects the request before event processing. A missing `event_name` or `external_customer_id`, or an event over the maximum message size, can also return `400`; in a bulk request, other events may already have been accepted | Don't automatically retry an unchanged request. For request-wide errors, fix the request and resend; no events were accepted. For a per-event error in a bulk request, fix the rejected event. Resend the corrected batch with each event's original `event_id` and `timestamp` only if every event originally had both. Otherwise, don't replay the batch until you can confirm which events were accepted. An event missing from the Event Debugger may still be processing; resend only events confirmed unaccepted. |
+| **`400`** | Malformed JSON, an invalid timestamp, more than 1000 events, or a body over 32 MiB rejects the request before event processing. A missing `event_name` or `external_customer_id`, or a message over the size limit, can return `400` after other events in a bulk request were accepted. | Fix and resend a rejected single event or a bulk request that failed before processing. If part of a batch may have been accepted, follow the [bulk recovery steps](/docs/core-concepts/usage-events/high-volume-ingestion#recovering-failed-bulk-requests). |
 | **`401`** | Missing or invalid API key | Check the `x-api-key` header and the environment the key belongs to |
 | **`403`** | The API key isn't allowed to write events | Use a key with write access |
-| **`5xx`** or a network error | The request may or may not have been processed | Retry with the same `event_id` and `timestamp` |
+| **`5xx`** or a network error | Flexprice may have accepted some or all events | Retry the request only if every event originally had an `event_id` and `timestamp`, and reuse both values. Otherwise, resend only events you can confirm were never accepted. |
 
 Errors other than `401` share one body, with the reason in `message`:
 

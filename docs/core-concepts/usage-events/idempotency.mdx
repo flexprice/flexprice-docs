@@ -69,7 +69,9 @@ A Sum feature over `cpu_cores` then counts core-minutes. Send two or more heartb
 
 ## Resending a failed bulk request
 
-Don't automatically retry an unchanged `400` request. For request-wide errors, fix the request and resend; no events were accepted. For a per-event `400` after some events were accepted, fix the rejected event. Resend the corrected batch with each event's original `event_id` and `timestamp` only if every event originally had both. Otherwise, don't replay the batch until you can confirm which events were accepted. An event missing from the Event Debugger may still be processing; resend only events confirmed unaccepted. For network errors and `5xx`, retry the whole batch with those same values.
+Network errors, timeouts, `5xx` responses, and some `400` responses can happen after Flexprice accepts part of a batch. Resend the whole batch only if every event in the original request had an `event_id` and `timestamp`. Reuse both values for each event so any accepted copies are deduplicated.
+
+If either value was missing for any event, resend only events you can confirm were never accepted. An event missing from the [Event Debugger](/docs/event-ingestion/event-debugger) may still be processing. For a `400`, follow the [bulk recovery steps](/docs/core-concepts/usage-events/high-volume-ingestion#recovering-failed-bulk-requests) to determine what to fix before resending.
 
 <CardGroup cols={2}>
   <Card title="Send Usage Events" icon="book-open" href="/docs/core-concepts/send-usage-events">

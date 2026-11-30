@@ -13,12 +13,16 @@ One request per usage event works while volume is low. Once you send more than a
 - **Body size:** up to 32 MiB. A larger body fails with `400` and the message "Request body exceeds the maximum size; split the batch into smaller requests".
 - **Flush policy:** send a batch when it reaches 1000 events or after a fixed interval, such as one or two seconds, whichever comes first, so a quiet period doesn't hold events back.
 
-How a bulk request fails decides what to resend:
+### Recovering failed bulk requests
 
 - **Invalid JSON, a timestamp that isn't RFC 3339, more than 1000 events, or an oversized body** reject the whole request before any event in it is accepted.
-- **An event missing `event_name` or `external_customer_id`, or an event that exceeds the maximum message size,** can fail the request even though other events in the array were accepted.
+- **A missing `event_name` or `external_customer_id`, or a message that exceeds the message size limit,** can return `400` after other events in the array were accepted.
 
-Don't automatically retry an unchanged request. For request-wide errors, fix the request and resend; no events were accepted. For a per-event error, fix the rejected event. Resend the corrected batch with each event's original `event_id` and `timestamp` only if every event originally had both. Otherwise, don't replay the batch until you can confirm which events were accepted. An event missing from the Event Debugger may still be processing; resend only events confirmed unaccepted. See [Idempotency and Deduplication](/docs/core-concepts/usage-events/idempotency).
+If the request failed before processing, fix it and resend. If the batch may have been partly accepted, replay it only if every event in the original request had an `event_id` and `timestamp`. Keep both values on each event. Correct missing required fields before resending.
+
+If the `400` says `Event exceeds the maximum allowed message size`, split the batch into smaller requests. The response doesn't identify which events failed. If an event still returns the size error on its own, reduce its payload before resending it.
+
+If any event was originally sent without an `event_id` or `timestamp`, resend only events you can confirm were never accepted. An event missing from the [Event Debugger](/docs/event-ingestion/event-debugger) may still be processing. See [Idempotency and Deduplication](/docs/core-concepts/usage-events/idempotency#resending-a-failed-bulk-request) for how to handle network errors, timeouts, and `5xx` responses.
 
 ## Batching usage events with the SDKs
 
@@ -89,7 +93,7 @@ const result = await flexprice.events.ingestEventsBulk({
 ```
 </CodeGroup>
 
-Retries are off by default in every SDK. Turn them on when you create the client: see [Retrying failed SDK requests](/developers/sdks/usage#retrying-failed-sdk-requests).
+Retries are off by default in every SDK. Once every event carries an `event_id` and `timestamp`, enable retries when you create the client. See [Retrying failed SDK requests](/developers/sdks/usage#retrying-failed-sdk-requests).
 
 ### How the Go SDK async client sends usage events
 
@@ -110,7 +114,7 @@ If your usage already flows through Kafka or another stream, run the [Flexprice 
 ## Keeping a high-volume sender stable
 
 - **Cap concurrency.** Send from a fixed pool of workers, each with one request in flight, instead of opening a request per event.
-- **Back off on failure.** Retry network errors, timeouts, and `5xx` responses with exponential backoff and jitter, so that many workers don't retry in lockstep.
+- **Back off on failure.** When every event had an `event_id` and `timestamp` in the original request, retry network errors, timeouts, and `5xx` responses with exponential backoff and jitter so that many workers don't retry in lockstep.
 - **Let the queue absorb outages.** Keep events on a durable queue until Flexprice accepts them, size it for the longest outage you want to ride out, and alert on the age of the oldest event in it.
 - **Watch processing lag.** A `202` means Flexprice accepted the events; metering runs asynchronously behind it. The [Event Monitoring](/docs/event-ingestion/monitoring) endpoint returns `consumption_lag`, the number of accepted events still waiting to be processed in your environment.
 
