@@ -69,13 +69,13 @@ Go to **Settings → Alerts & Emails → Emails** to turn on invoice emails for 
 
 The following setting keys cover common billing and wallet configurations:
 
-- **Subscription Configuration** (`subscription_config`): controls subscription auto-cancellation for unpaid invoices
-- **Invoice Configuration** (`invoice_config`): controls invoice number generation, due date calculation, and whether period-end invoices are finalized automatically
-- **Wallet Balance Alert Configuration** (`wallet_balance_alert_config`): wallet balance alert thresholds configurations per tenant per environment
-- **Bonus Credits Topup Configuration** (`bonus_credits_topup_config`): slab-based bonus credit rules applied automatically to purchased wallet top-ups
-- **Custom Currency Configuration** (`custom_currency_config`): currencies of your own that the catalogue can be priced in, and the fiat currency invoices are denominated in
-- **Tax Configuration** (`tax_config`): hands tax calculation on invoices and credit notes to an external tax engine, such as Stripe Tax, instead of the Flexprice-native tax engine that applies the tax rates you configure yourself
-- **Email Notification Configuration** (`email_notification_config`): turns on invoice emails to customers, the PDF attachment and automatic emails when invoices are finalized. See [Emailing invoices](/docs/invoices/email-notifications)
+* **Subscription Configuration** (`subscription_config`): controls subscription auto-cancellation for unpaid invoices
+* **Invoice Configuration** (`invoice_config`): controls invoice number generation, due date calculation, and automatic finalization of eligible draft invoices
+* **Wallet Balance Alert Configuration** (`wallet_balance_alert_config`): wallet balance alert thresholds configurations per tenant per environment
+* **Bonus Credits Topup Configuration** (`bonus_credits_topup_config`): slab-based bonus credit rules applied automatically to purchased wallet top-ups
+* **Custom Currency Configuration** (`custom_currency_config`): currencies of your own that the catalogue can be priced in, and the fiat currency invoices are denominated in
+* **Tax Configuration** (`tax_config`): hands tax calculation on invoices and credit notes to an external tax engine, such as Stripe Tax, instead of the Flexprice-native tax engine that applies the tax rates you configure yourself
+* **Email Notification Configuration** (`email_notification_config`): turns on invoice emails to customers, the PDF attachment and automatic emails when invoices are finalized. See [Emailing invoices](/docs/invoices/email-notifications)
 
 ---
 
@@ -153,7 +153,7 @@ The grace period is read each time the overdue and auto-cancellation checks run,
 
 **Key:** `invoice_config`
 
-Controls invoice number generation (prefix, format, sequence, timezone), due date calculation, and automatic finalization of period-end invoices.
+Controls invoice number generation (prefix, format, sequence, timezone), due date calculation, and automatic finalization of draft invoices.
 
 In the console, go to **Settings → Invoicing → Invoices**. Under **Dates and delivery**, edit **Payment due** to set the default number of days. If configured payment terms take precedence, the console shows the effective terms and does not offer the days input.
 
@@ -177,15 +177,15 @@ In the console, go to **Settings → Invoicing → Invoices**. Under **Dates and
 }
 ```
 
-- **`prefix`** — Required for new settings; optional on update. Non-empty string, not only whitespace. Invoice number prefix (e.g. `"INV"`).
-- **`format`** — Required for new settings; optional on update. One of `YYYYMM`, `YYYYMMDD`, `YYMMDD`, `YY`, `YYYY`. Date format in invoice number.
-- **`start_sequence`** — Required for new settings; optional on update. Integer ≥ 0, no decimals. Starting sequence number.
-- **`timezone`** — Required for new settings; optional on update. Valid IANA timezone (e.g. `America/New_York`, `UTC`) or common abbreviation (e.g. `EST`, `GMT`). Timezone for date formatting.
-- **`separator`** — Required for new settings; optional on update. String (empty allowed). Character(s) between prefix, date, and sequence (e.g. `"-"`).
-- **`suffix_length`** — Required for new settings; optional on update. Integer 1–10. Number of digits for sequence (padded with zeros).
-- **`due_date_days`** — Optional; defaults to `1`. Integer ≥ 0, no decimals. Number of days after invoice creation to set due date.
-- **`finalization_delay_seconds`**: Optional, defaults to `7200`. Integer, in seconds. How long Flexprice waits before finalizing a draft invoice on its own. For a `SUBSCRIPTION_CYCLE` draft, the wait starts at the period end or the draft's creation, whichever is later. For any other draft, it starts at the draft's last compute.
-- **`auto_finalize`**: Optional, defaults to `true`. Boolean. Whether Flexprice finalizes `SUBSCRIPTION_CYCLE` draft invoices on its own. See [Automatic Finalization](#automatic-finalization).
+* **`prefix`**: Required for new settings; optional on update. Non-empty string, not only whitespace. Invoice number prefix (e.g. `"INV"`).
+* **`format`**: Required for new settings; optional on update. One of `YYYYMM`, `YYYYMMDD`, `YYMMDD`, `YY`, `YYYY`. Date format in invoice number.
+* **`start_sequence`**: Required for new settings; optional on update. Integer ≥ 0, no decimals. Starting sequence number.
+* **`timezone`**: Required for new settings; optional on update. Valid IANA timezone (e.g. `America/New_York`, `UTC`) or common abbreviation (e.g. `EST`, `GMT`). Timezone for date formatting.
+* **`separator`**: Required for new settings; optional on update. String (empty allowed). Character(s) between prefix, date, and sequence (e.g. `"-"`).
+* **`suffix_length`**: Required for new settings; optional on update. Integer 1–10. Number of digits for sequence (padded with zeros).
+* **`due_date_days`**: Optional; defaults to `1`. Integer ≥ 0, no decimals. Number of days after invoice creation to set due date.
+* **`finalization_delay_seconds`**: Optional, defaults to `7200`. Integer, in seconds. How long Flexprice waits before finalizing a draft invoice on its own. For a `SUBSCRIPTION_CYCLE` draft, the wait starts at the period end or the draft's creation, whichever is later. For any other draft, it starts at the draft's last compute.
+* **`auto_finalize`**: Optional, defaults to `true`. Boolean. Whether Flexprice automatically finalizes eligible draft invoices. See [Automatic Finalization](#automatic-finalization).
 
 ### Default Values
 
@@ -228,14 +228,14 @@ Generated: `INV20250100001`, `INV20250100002`.
 
 ### Automatic Finalization
 
-`auto_finalize` controls whether Flexprice finalizes the period-end `SUBSCRIPTION_CYCLE` invoice on its own. It is enabled by default.
+`auto_finalize` controls whether Flexprice automatically finalizes eligible computed draft invoices. It is enabled by default.
 
-- **When enabled**: Flexprice finalizes the period-end invoice once `finalization_delay_seconds` has passed, with no action from you.
-- **When disabled**: The period-end invoice is created and computed as usual but stays `DRAFT` until you finalize it with [Finalize invoice](/api-reference/invoices/finalize-invoice) or [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2).
-- **Daily recompute**: With `draft_invoice_recompute_config` enabled (`"enabled": true`, off by default), drafts that are not yet finalized are recomputed once a day, including drafts for billing periods that have already ended.
+* **When enabled:** Flexprice finalizes eligible computed drafts automatically. Period-end `SUBSCRIPTION_CYCLE` drafts wait until `finalization_delay_seconds` has passed.
+* **When disabled:** The automatic finalization job leaves eligible computed drafts in `DRAFT` until you finalize them with [Finalize invoice](/api-reference/invoices/finalize-invoice) or [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2).
+* **Daily recompute:** With `draft_invoice_recompute_config` enabled (`"enabled": true`, off by default), drafts that are not yet finalized are recomputed once a day, including drafts for billing periods that have already ended.
 
 <Info>
-  Only the `SUBSCRIPTION_CYCLE` invoice is affected. Every other invoice, such as `SUBSCRIPTION_CREATE`, `SUBSCRIPTION_TRIAL_END`, `AUTO_INVOICE_THRESHOLD`, `PRORATION`, `ONE_OFF` and `CREDIT`, is finalized as before.
+  Disabling `auto_finalize` keeps subscription invoices from opening, trial-end, threshold, and cut-short billing in `DRAFT`; it also keeps replacement invoices created by recalculating a subscription invoice in `DRAFT`. For a mid-period change, the subscription invoice gate applies only when the invoice type is `SUBSCRIPTION`; `ONE_OFF` change invoices and billable direct `ONE_OFF` or `CREDIT` requests without checkout retain their immediate-finalization path. Checkout can keep an invoice in draft until payment.
 </Info>
 
 ---
