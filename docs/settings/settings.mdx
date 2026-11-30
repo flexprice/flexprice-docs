@@ -153,9 +153,11 @@ The grace period is read each time the overdue and auto-cancellation checks run,
 
 **Key:** `invoice_config`
 
-Controls invoice number generation (prefix, format, sequence, timezone), payment terms and due dates, and automatic finalization of draft invoices.
+Controls invoice number generation (prefix, format, sequence, timezone), payment terms and due dates, automatic processing of period-end drafts, and automatic finalization of eligible draft invoices.
 
 In the console, select the environment you want to configure, then go to **Settings → Invoicing → Invoices**. Under **Dates and delivery**, use **Payment due** to choose **A number of days** and enter a whole number from 1 to 365, or select **Due on receipt**, **End of month**, or **End of next month**. The console previews the due date for an invoice issued today.
+
+The console's Invoices panel also controls automatic finalization. To control automatic processing of period-end drafts, set `auto_process` through the Settings API below.
 
 Sandbox and Production have separate defaults for subscription invoices. A contract's own payment terms take precedence over the environment default. One-off invoices use the due date supplied for each invoice.
 
@@ -176,6 +178,7 @@ Sandbox and Production have separate defaults for subscription invoices. A contr
   "due_date_days": number,
   "payment_terms": string,
   "finalization_delay_seconds": number,
+  "auto_process": boolean,
   "auto_finalize": boolean
 }
 ```
@@ -189,11 +192,22 @@ Sandbox and Production have separate defaults for subscription invoices. A contr
 * **`due_date_days`**: Optional. Defaults to `1`. Accepts non-negative integers. Subscription invoices use this fallback when neither the subscription nor the environment has payment terms. The API imposes no maximum, and the console's **A number of days** selector accepts 1–365. A value of `0` makes the invoice due on its issue date.
 * **`payment_terms`**: Optional environment default for subscription invoices. A day term from `1 NET` to `365 NET`, or `DUE_ON_RECEIPT`, `END_OF_MONTH`, or `END_OF_NEXT_MONTH`. A subscription's own terms take precedence over the environment default, which takes precedence over `due_date_days`. Send an empty string to clear the environment default. Omitting the field in a partial update keeps its current value.
 * **`finalization_delay_seconds`**: Optional, defaults to `7200`. Integer, in seconds. How long Flexprice waits before finalizing a draft invoice on its own. For a `SUBSCRIPTION_CYCLE` draft, the wait starts at the period end or the draft's creation, whichever is later. For any other draft, it starts at the draft's last compute.
+* **`auto_process`**: Optional, defaults to `true`. Boolean. Whether Flexprice starts the invoice workflow to compute period-end `SUBSCRIPTION_CYCLE` drafts. This is separate from `auto_finalize`, which controls whether eligible computed drafts are finalized automatically. See [Automatic Processing](#automatic-processing).
 * **`auto_finalize`**: Optional, defaults to `true`. Boolean. Whether Flexprice automatically finalizes eligible draft invoices. See [Automatic Finalization](#automatic-finalization).
 
 To set or clear the environment default, send `PUT /v1/settings/invoice_config`. This endpoint requires a user account with the `super_admin` role. For API-key requests, use a [secret API key](/docs/rbac/manage-api) created for that user in the target environment. The key determines which environment Flexprice updates.
 
-This request sets a `30 NET` environment default and a 14-day fallback.
+To disable automatic processing of period-end drafts in the target environment, send:
+
+```json
+{
+  "value": {
+    "auto_process": false
+  }
+}
+```
+
+This separate request sets a `30 NET` environment default and a 14-day fallback.
 
 ```json
 {
@@ -228,6 +242,7 @@ When creating a new setting via API, defaults are:
   "suffix_length": 5,
   "due_date_days": 1,
   "finalization_delay_seconds": 7200,
+  "auto_process": true,
   "auto_finalize": true
 }
 ```
@@ -252,6 +267,10 @@ Generated: `INV20250100001`, `INV20250100002`.
 
 - **IANA names (recommended):** `America/New_York`, `Europe/London`, `Asia/Tokyo`, `UTC`.
 - **Common abbreviations:** `EST`, `CST`, `MST`, `PST`, `GMT`, `CET`, `EET`, `IST`, `JST`, `KST`, `AEST`, `AWST`, and more.
+
+### Automatic Processing
+
+`auto_process` controls whether Flexprice starts the invoice workflow that computes period-end `SUBSCRIPTION_CYCLE` drafts. It is enabled by default. When this setting is off, the workflow does not compute those drafts. Turning it back on does not itself catch up drafts skipped while it was off. If the separate [daily recompute setting](#automatic-finalization) is enabled, it recomputes unfinalized drafts once a day; otherwise, recompute a draft manually with [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2). Add `?finalize=false` to keep it open for review.
 
 ### Automatic Finalization
 
