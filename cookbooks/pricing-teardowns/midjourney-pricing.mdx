@@ -132,7 +132,9 @@ Use `POST /subscriptions` with the returned customer, plan, and price IDs. Selec
 }
 ```
 
-Send one event per completed Fast Mode job with its active GPU time in seconds. Only emit this event for Fast Mode. The worked bill uses two synthetic batches of eligible jobs. For the worked bill, send these usage totals to `POST /events` for the same customer in one active subscription period. Replace the sample timestamp with a UTC timestamp in that period and reuse the event ID and timestamp on retry.
+Send one event per completed Fast Mode job with its active GPU time in seconds. Only emit this event for Fast Mode. The worked bill uses two synthetic batches of eligible jobs. For the worked bill, send both totals to `POST /events` within one active subscription period.
+
+The subscription's `customer_id` is the ID Flexprice assigns to the customer. Use that same customer's [External ID](/docs/core-concepts/customers#choosing-an-external-id-for-each-customer) (`external_id`) as the event's `external_customer_id`, matching case exactly. In this example, the customer has ID `cust_midjourney_example` and External ID `account_midjourney_example`. Replace the sample timestamp with a UTC timestamp in the active period and reuse the event ID and timestamp on retry.
 
 ```json
 {
@@ -146,7 +148,9 @@ Send one event per completed Fast Mode job with its active GPU time in seconds. 
 }
 ```
 
-For the second event, set `event_id` to `evt_midjourney_002` and `gpu_seconds` to `"25200"`. Use your application to enforce the included cap. For concurrent jobs, reserve the estimated usage before starting and reconcile with actual usage on completion. The meter tracks completed usage and the grant resets on the subscription boundary.
+For the second event, set `event_id` to `evt_midjourney_002` and `gpu_seconds` to `"25200"`. After processing, use [usage analytics](/api-reference/events/get-usage-analytics) filtered by the customer's External ID, the metered feature ID, and the subscription period to verify the total of 43,200.
+
+Use your application to enforce the included cap. For concurrent jobs, reserve the estimated usage before starting and reconcile with actual usage on completion. The meter tracks completed usage and the grant resets on the subscription boundary.
 
 ## Worked bill
 
