@@ -70,7 +70,7 @@ Go to **Settings → Alerts & Emails → Emails** to turn on invoice emails for 
 The following setting keys cover common billing and wallet configurations:
 
 * **Subscription Configuration** (`subscription_config`): controls subscription auto-cancellation for unpaid invoices
-* **Invoice Configuration** (`invoice_config`): controls invoice number generation, due date calculation, and automatic finalization of eligible draft invoices
+* **Invoice Configuration** (`invoice_config`): controls invoice number generation, payment terms and fallback due-date calculation, and automatic finalization of eligible draft invoices
 * **Wallet Balance Alert Configuration** (`wallet_balance_alert_config`): wallet balance alert thresholds configurations per tenant per environment
 * **Bonus Credits Topup Configuration** (`bonus_credits_topup_config`): slab-based bonus credit rules applied automatically to purchased wallet top-ups
 * **Custom Currency Configuration** (`custom_currency_config`): currencies of your own that the catalogue can be priced in, and the fiat currency invoices are denominated in
@@ -153,12 +153,14 @@ The grace period is read each time the overdue and auto-cancellation checks run,
 
 **Key:** `invoice_config`
 
-Controls invoice number generation (prefix, format, sequence, timezone), due date calculation, and automatic finalization of draft invoices.
+Controls invoice number generation (prefix, format, sequence, timezone), payment terms and due dates, and automatic finalization of draft invoices.
 
-In the console, go to **Settings → Invoicing → Invoices**. Under **Dates and delivery**, edit **Payment due** to set the default number of days. If configured payment terms take precedence, the console shows the effective terms and does not offer the days input.
+In the console, select the environment you want to configure, then go to **Settings → Invoicing → Invoices**. Under **Dates and delivery**, use **Payment due** to choose **A number of days** and enter a whole number from 1 to 365, or select **Due on receipt**, **End of month**, or **End of next month**. The console previews the due date for an invoice issued today.
+
+Sandbox and Production have separate defaults for subscription invoices. A contract's own payment terms take precedence over the environment default. One-off invoices use the due date supplied for each invoice.
 
 <Frame>
-  ![V2 Invoices settings with numbering preview and payment due field](/images/docs/settings/v2-invoices.png)
+  ![V2 Invoices settings with numbering preview and payment terms selector](/images/docs/settings/v2-invoices.png)
 </Frame>
 
 ### Schema
@@ -172,6 +174,7 @@ In the console, go to **Settings → Invoicing → Invoices**. Under **Dates and
   "separator": string,
   "suffix_length": number,
   "due_date_days": number,
+  "payment_terms": string,
   "finalization_delay_seconds": number,
   "auto_finalize": boolean
 }
@@ -183,9 +186,33 @@ In the console, go to **Settings → Invoicing → Invoices**. Under **Dates and
 * **`timezone`** — Required for new settings; optional on update. Valid IANA timezone (e.g. `America/New_York`, `UTC`) or common abbreviation (e.g. `EST`, `GMT`). Timezone for date formatting.
 * **`separator`** — Required for new settings; optional on update. String (empty allowed). Character(s) between prefix, date, and sequence (e.g. `"-"`).
 * **`suffix_length`** — Required for new settings; optional on update. Integer 1–10. Number of digits for sequence (padded with zeros).
-* **`due_date_days`** — Optional; defaults to `1`. Integer ≥ 0, no decimals. Number of days after invoice creation to set due date.
+* **`due_date_days`**: Optional. Defaults to `1`. Accepts non-negative integers. Subscription invoices use this fallback when neither the subscription nor the environment has payment terms. The API imposes no maximum, and the console's **A number of days** selector accepts 1–365. A value of `0` makes the invoice due on its issue date.
+* **`payment_terms`**: Optional environment default for subscription invoices. A day term from `1 NET` to `365 NET`, or `DUE_ON_RECEIPT`, `END_OF_MONTH`, or `END_OF_NEXT_MONTH`. A subscription's own terms take precedence over the environment default, which takes precedence over `due_date_days`. Send an empty string to clear the environment default. Omitting the field in a partial update keeps its current value.
 * **`finalization_delay_seconds`**: Optional, defaults to `7200`. Integer, in seconds. How long Flexprice waits before finalizing a draft invoice on its own. For a `SUBSCRIPTION_CYCLE` draft, the wait starts at the period end or the draft's creation, whichever is later. For any other draft, it starts at the draft's last compute.
 * **`auto_finalize`**: Optional, defaults to `true`. Boolean. Whether Flexprice automatically finalizes eligible draft invoices. See [Automatic Finalization](#automatic-finalization).
+
+To set or clear the environment default, send `PUT /v1/settings/invoice_config`. This endpoint requires a user account with the `super_admin` role. For API-key requests, use a [secret API key](/docs/rbac/manage-api) created for that user in the target environment. The key determines which environment Flexprice updates.
+
+This request sets a `30 NET` environment default and a 14-day fallback.
+
+```json
+{
+  "value": {
+    "due_date_days": 14,
+    "payment_terms": "30 NET"
+  }
+}
+```
+
+This request clears the environment default. Subscription invoices without their own terms then use `due_date_days`.
+
+```json
+{
+  "value": {
+    "payment_terms": ""
+  }
+}
+```
 
 ### Default Values
 
