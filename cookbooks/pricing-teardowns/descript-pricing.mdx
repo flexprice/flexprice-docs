@@ -1,0 +1,118 @@
+---
+title: "Can Flexprice Handle Descript's Pricing?"
+sidebarTitle: "Descript Pricing"
+description: "Model Descript Creator monthly Editor seats pricing in Flexprice"
+---
+
+Descript Creator charges $35 per Editor each month on monthly billing. This guide models the opening bill for a single drive with three Editors and two Viewers.
+
+<Frame caption="Descript paid-plan comparison with monthly billing selected from the official site, 2026-11-30. This guide models only Creator monthly Editor seats.">
+  <img src="/images/pricing-teardowns/descript/descript-plan-comparison-2026-11-30.png" alt="Descript monthly plan cards showing Creator at $35 per person and room for three separately billed people" />
+</Frame>
+
+[View the official pricing page](https://www.descript.com/pricing).
+
+**Scope:** One USD Creator drive with monthly billing and a fixed Editor count for the full period.
+
+**Not modeled:** Annual billing, mid-cycle membership changes and proration, media hours, AI credits, top-ups, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | Audio and video editing |
+| Buyer | Small editing teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Per-drive subscription; Editor seats billed monthly upfront |
+
+## What Descript charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Creator Editor | $35 per person per month on monthly billing | Set a $35 fixed charge per Editor |
+| Seat limit | Up to three paid Editors with free Viewers | Count Editors in the drive and set the charge quantity |
+| Invoice timing | Each drive pays upfront on its own billing cycle | Use one monthly anniversary subscription per drive |
+
+## Design takeaways
+
+1. **Count Editor seats at the drive level.** One person can be an Editor in more than one subscribed drive. Count Editors within each drive, so separate drive subscriptions keep their own quantities. [Published terms](https://help.descript.com/billing-payments-plans/overview).
+2. **Count roles instead of invitations or total membership.** Viewers are free and a Creator drive can hold at most three Editors. Use the current Editor roster when setting the charge quantity. [Published terms](https://help.descript.com/team-management/invite).
+
+## How Descript's pricing maps to Flexprice
+
+| Descript concept | Flexprice configuration |
+| --- | --- |
+| Base charge | Fixed monthly price of $35.00 USD in advance |
+| Quantity | One per Editor on the drive |
+| Renewal | Monthly anniversary billing from paid signup |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Descript Creator monthly Editor seats example",
+  "lookup_key": "descript_pricing_example",
+  "description": "One USD Creator drive with monthly billing and a fixed Editor count for the full period"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. The amount is USD for the whole billing period per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_descript_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Creator monthly Editor seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "35.00"
+}
+```
+
+Use the drive's payer as the customer and create one subscription for the drive. Count three Editor members and exclude the two Viewer members. Set the quantity to three using a [line-item override](/docs/subscriptions/plan-price-overrides).
+
+Use `POST /subscriptions` with the returned customer, plan, and price IDs. Select the price with `include_price_ids`. If you need to prepare the subscription ahead of the paid start, [save it as a draft](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) and activate it when billing begins. Creating an active advance-billed subscription can raise its opening invoice at creation.
+
+```json
+{
+  "customer_id": "cust_descript_example",
+  "plan_id": "plan_descript_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_descript_example"
+  ],
+  "override_line_items": [
+    {
+      "price_id": "price_descript_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+At the start of the full subscription period, three Editor seats × $35.00 = **$105.00** before taxes. Two Viewers add $0.00. Check the opening invoice for a quantity of three on the Editor price.
+
+## Pricing sources
+
+- Creator monthly per-person rate and three-person capacity. [Descript pricing](https://www.descript.com/pricing).
+- Drive-level billing, upfront collection and subscription creation anchor. [Descript drive billing terms](https://help.descript.com/billing-payments-plans/overview).
+- Paid Editor seats, free Viewers and three Editor seats on Creator. [Descript drive membership rules](https://help.descript.com/team-management/invite).
+
+Pricing checked on 2026-11-30.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)

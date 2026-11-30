@@ -1,0 +1,167 @@
+---
+title: "Can Flexprice Handle Midjourney's Pricing?"
+sidebarTitle: "Midjourney Pricing"
+description: "Model Midjourney Standard monthly subscription and Fast GPU time pricing in Flexprice"
+---
+
+Midjourney Standard charges $30 per month on monthly billing and includes 15 Fast GPU hours per month. This guide models the fixed subscription and the included Fast Mode allowance, with a meter that sums actual GPU time.
+
+<Frame caption="Midjourney expanded plan comparison with monthly billing selected from the official site, 2026-11-30. This guide models only Standard monthly subscription and Fast GPU time.">
+  <img src="/images/pricing-teardowns/midjourney/midjourney-plan-comparison-2026-11-30.png" alt="Midjourney monthly comparison with all four plan cards expanded and Standard at $30 with 15 Fast GPU hours" />
+</Frame>
+
+[View the official pricing page](https://www.midjourney.com/pricing).
+
+**Scope:** One USD Standard subscription on monthly billing with the included Fast Mode GPU time.
+
+**Not modeled:** Annual billing, Relax and Turbo Mode metering, additional Fast time purchases, plan changes, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI image and video generation |
+| Buyer | Image and video creators |
+| Sales motion | Self-serve |
+| Billing mechanics | Fixed monthly fee; Monthly Fast GPU time allowance; No rollover |
+
+## What Midjourney charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard subscription | $30 for one month with monthly billing selected | Use an advance fixed monthly price |
+| Included Fast time | 15 Fast GPU hours each month, with no carryover | Grant 54,000 GPU seconds per monthly subscription period |
+| What consumes Fast time in this example | GPU computation in Fast Mode. The pricing page's image and video counts are estimates | Sum eligible GPU seconds, using neither job counts nor elapsed wait time |
+
+## Design takeaways
+
+1. **Measure compute time directly.** Two jobs can use different GPU time even if they produce the same number of images. Sum active GPU seconds from Fast Mode jobs so usage stays in the units of the allowance. [Published terms](https://docs.midjourney.com/hc/en-us/articles/32016412137741-GPU-Speed-Fast-Relax-Turbo).
+2. **Limit the grant to the subscription month.** Unused Fast time expires. Bind the grant to the monthly subscription cycle so a customer cannot accumulate an unused allowance to spend later. [Published terms](https://docs.midjourney.com/hc/en-us/articles/27870521824653-Subscription-Fast-Time-Expiration).
+
+## How Midjourney's pricing maps to Flexprice
+
+| Midjourney concept | Flexprice configuration |
+| --- | --- |
+| Base charge | Fixed monthly price of $30.00 USD in advance |
+| Quantity | One per subscription |
+| Renewal | Monthly anniversary billing from paid signup |
+| Fast Mode GPU seconds | SUM of `gpu_seconds` against a 54,000-unit monthly entitlement |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Midjourney Standard monthly subscription and Fast GPU time example",
+  "lookup_key": "midjourney_pricing_example",
+  "description": "One USD Standard subscription on monthly billing with the included Fast Mode GPU time"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. The amount is USD for the whole billing period per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_midjourney_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Standard monthly subscription and Fast GPU time",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "30.00"
+}
+```
+
+### Track the included allowance
+
+Create a [metered feature](/docs/product-catalogue/features/linking-to-plans) with `POST /features`.
+
+```json
+{
+  "name": "Fast Mode GPU seconds",
+  "lookup_key": "midjourney_included_usage_gpu_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Fast Mode GPU seconds",
+    "event_name": "midjourney_included_usage",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gpu_seconds"
+    }
+  }
+}
+```
+
+Use the returned feature ID to create a [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) with `POST /entitlements`. The grant follows the monthly subscription period. Omit `grant_duration_value` and `grant_allocation_behavior` for a `subscription_period` grant. The entitlement measures included usage without generating a cash usage charge.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_midjourney_example",
+  "feature_id": "feat_midjourney_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "54000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+Use the paying account as the customer and create one Standard subscription when paid service starts.
+
+Use `POST /subscriptions` with the returned customer, plan, and price IDs. Select the price with `include_price_ids`. If you need to prepare the subscription ahead of the paid start, [save it as a draft](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) and activate it when billing begins. Creating an active advance-billed subscription can raise its opening invoice at creation.
+
+```json
+{
+  "customer_id": "cust_midjourney_example",
+  "plan_id": "plan_midjourney_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_midjourney_example"
+  ]
+}
+```
+
+Send one event per completed Fast Mode job with its active GPU time in seconds. Only emit this event for Fast Mode. The worked bill uses two synthetic batches of eligible jobs. For the worked bill, send these usage totals to `POST /events` for the same customer in one active subscription period. Replace the sample timestamp with a UTC timestamp in that period and reuse the event ID and timestamp on retry.
+
+```json
+{
+  "event_name": "midjourney_included_usage",
+  "event_id": "evt_midjourney_001",
+  "external_customer_id": "account_midjourney_example",
+  "timestamp": "2026-12-02T12:00:00Z",
+  "properties": {
+    "gpu_seconds": "18000"
+  }
+}
+```
+
+For the second event, set `event_id` to `evt_midjourney_002` and `gpu_seconds` to `"25200"`. Use your application to enforce the included cap. For concurrent jobs, reserve the estimated usage before starting and reconcile with actual usage on completion. The meter tracks completed usage and the grant resets on the subscription boundary.
+
+## Worked bill
+
+Two batches use 18,000 and 25,200 GPU seconds. That is **43,200 of 54,000 seconds**, or 12 of 15 hours. The account has **10,800 seconds** (3 hours) left in this cycle and the monthly invoice remains **$30.00** before taxes.
+
+## Pricing sources
+
+- Standard monthly price and expanded Fast GPU allowance. [Midjourney pricing](https://www.midjourney.com/pricing).
+- Monthly and annual fees by plan and Fast GPU allowances. [Midjourney plan comparison](https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans).
+- Monthly renewal based on original subscription date. [Midjourney renewal terms](https://docs.midjourney.com/hc/en-us/articles/27870433501837-Finding-Your-Renewal-Time).
+- No rollover of included Fast time. [Midjourney Fast time expiration](https://docs.midjourney.com/hc/en-us/articles/27870521824653-Subscription-Fast-Time-Expiration).
+- GPU time measures active computation, with separate Fast and Relax modes. [Midjourney GPU modes](https://docs.midjourney.com/hc/en-us/articles/32016412137741-GPU-Speed-Fast-Relax-Turbo).
+
+Pricing checked on 2026-11-30.
+
+## Related guide
+
+[Entitlement grants](/docs/product-catalogue/features/entitlement-grants)
