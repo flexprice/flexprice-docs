@@ -11,13 +11,13 @@ A Moyasar connection in Flexprice stores encrypted credentials so Flexprice can 
 
 <Steps>
   <Step title="Gather credentials">
-    Get your Secret Key, Publishable Key, and Webhook Secret from the Moyasar Dashboard.
+    Get your Secret Key and Publishable Key from the Moyasar Dashboard, and choose a shared secret for webhook authentication.
   </Step>
-  <Step title="Configure webhook">
-    Add the webhook URL in Moyasar, select `payment_paid`, and copy the Webhook Secret.
+  <Step title="Create the Flexprice connection">
+    In Flexprice, enter your Moyasar credentials and save the shared secret as **Webhook signing secret**. Save the connection before creating the Moyasar webhook.
   </Step>
-  <Step title="Create connection">
-    In the Flexprice dashboard (Integrations → Moyasar → Add a connection), enter your Secret Key, Publishable Key, and Webhook Secret.
+  <Step title="Create the Moyasar webhook">
+    Add the webhook URL shown by Flexprice, subscribe to `payment_paid` and `payment_failed`, and set its **Secret Token** to the same shared secret.
   </Step>
 </Steps>
 
@@ -26,11 +26,11 @@ A Moyasar connection in Flexprice stores encrypted credentials so Flexprice can 
 
 ### Required Credentials
 
-| Credential | Location in Moyasar Dashboard | Required | Purpose |
+| Credential | Where to set it | Required | Purpose |
 |------------|-------------------------------|----------|---------|
 | **Secret Key** | Settings → API Keys | ✅ | API authentication for all server-side operations |
 | **Publishable Key** | Settings → API Keys | ✅ | Required for the Flexprice checkout page (autopay card entry) |
-| **Webhook Secret** | Settings → Webhooks → [Your Endpoint] | ✅ | Webhook signature verification |
+| **Webhook Secret** | Set the same value in the Flexprice connection and Moyasar webhook | ✅ | Shared-secret authentication for webhook events |
 
 ### Finding Your Credentials
 
@@ -38,11 +38,43 @@ A Moyasar connection in Flexprice stores encrypted credentials so Flexprice can 
   <Step title="Get API Keys">
     Go to Moyasar Dashboard → Settings → API Keys. Copy both your **Secret Key** (starts with `sk_`) and your **Publishable Key** (starts with `pk_`). Both are required.
   </Step>
-  <Step title="Get Webhook Secret">
-    Go to Moyasar Dashboard → Settings → Webhooks. Create or select your webhook endpoint and copy the webhook secret (used to verify that events are from Moyasar).
+  <Step title="Choose Webhook Secret">
+    Choose a shared secret. Enter it as **Webhook signing secret** in the Flexprice connection and as **Secret Token** when creating the Moyasar webhook. Moyasar sends this value as `secret_token` in webhook events.
   </Step>
 </Steps>
 
+## Create Moyasar Connection
+
+### Using Flexprice Dashboard
+
+<Steps>
+  <Step title="Navigate to Integrations">
+    In the left sidebar, click **Integrations**, then click **Connect** on the **Moyasar** card.
+  </Step>
+  <Step title="Enter credentials">
+    Enter a **Connection name** and your **Secret key**. The **Publishable key** (used to render the secure card form for autopay), **Success URL**, and **Cancel URL** are optional. Click **Continue**.
+
+    <Frame>
+      ![Connect Moyasar sheet on the Credentials step with the connection name, secret key, publishable key, and success and cancel URLs](/images/docs/integrations/moyasar/add-connection-moyasar.png)
+    </Frame>
+  </Step>
+  <Step title="Choose what syncs">
+    Switch on **Push invoices** to send Flexprice invoices to Moyasar when they are finalized. Nothing syncs until you switch it on, and you can change it later. Click **Continue**.
+
+    <Frame>
+      ![Sync step with the Push invoices switch](/images/docs/integrations/moyasar/connect-sync.png)
+    </Frame>
+  </Step>
+  <Step title="Save connection">
+    On the **Webhook** step, enter the shared secret you chose in **Webhook signing secret**, then click **Connect Moyasar**. Flexprice stores your credentials securely. Create the Moyasar webhook after this connection is saved.
+  </Step>
+</Steps>
+
+To change the connection later, click **Configure** on the Moyasar card. You can rename it and change what syncs. Keys can't be shown or edited: to change them, disconnect and connect again.
+
+<Frame>
+  ![Moyasar connection settings with the name, Push invoices, webhook, and Disconnect](/images/docs/integrations/moyasar/configure-connection.png)
+</Frame>
 
 ### Required Webhook Events
 
@@ -78,46 +110,17 @@ https://api.cloud.flexprice.io/v1/webhooks/moyasar/tenant_YOUR_TENANT_ID/env_YOU
   <Step title="Open Webhooks">
     Go to Moyasar Dashboard → Settings → Webhooks and click **+ Add New Webhook**.
   </Step>
-  <Step title="Enter URL and events">
-    Enter the Flexprice webhook endpoint URL (see **Webhook configuration endpoint URL** above) and select `payment_paid` and `payment_failed`.
+  <Step title="Enter URL, events, and secret">
+    Enter the Flexprice webhook endpoint URL above, select `payment_paid` and `payment_failed`, and set **Secret Token** to the shared secret saved in your Flexprice connection.
   </Step>
-  <Step title="Create and copy secret">
-    Click **Create Webhook**, then copy the **Webhook Secret** and save it for your Flexprice connection.
-  </Step>
-</Steps>
-
-## Create Moyasar Connection
-
-### Using Flexprice Dashboard
-
-<Steps>
-  <Step title="Navigate to Integrations">
-    In the left sidebar, click **Integrations**, then click **Connect** on the **Moyasar** card.
-  </Step>
-  <Step title="Enter credentials">
-    Enter a **Connection name** and your **Secret key**. The **Publishable key** (used to render the secure card form for autopay), **Success URL**, and **Cancel URL** are optional. Click **Continue**.
-
-    <Frame>
-      ![Connect Moyasar sheet on the Credentials step with the connection name, secret key, publishable key, and success and cancel URLs](/images/docs/integrations/moyasar/add-connection-moyasar.png)
-    </Frame>
-  </Step>
-  <Step title="Choose what syncs">
-    Switch on **Push invoices** to send Flexprice invoices to Moyasar when they are finalised. Nothing syncs until you switch it on, and you can change it later. Click **Continue**.
-
-    <Frame>
-      ![Sync step with the Push invoices switch](/images/docs/integrations/moyasar/connect-sync.png)
-    </Frame>
-  </Step>
-  <Step title="Save connection">
-    On the **Webhook** step, enter the webhook secret from Moyasar in **Webhook signing secret**, then click **Connect Moyasar**. Flexprice stores your credentials securely.
+  <Step title="Create and verify">
+    Click **Create Webhook**. If Moyasar requires verification, Flexprice automatically submits the `webhook_verification` code using the saved connection.
   </Step>
 </Steps>
 
-To change the connection later, click **Configure** on the Moyasar card. You can rename it and change what syncs. Keys can't be shown or edited: to change them, disconnect and connect again.
-
-<Frame>
-  ![Moyasar connection settings with the name, Push invoices, webhook, and Disconnect](/images/docs/integrations/moyasar/configure-connection.png)
-</Frame>
+<Note>
+  Moyasar sends the `webhook_verification` event once and does not retry it. If verification does not complete, confirm the shared secret matches on both sides, then use **Resend code** in the Moyasar Dashboard.
+</Note>
 
 
 ## Connection Configuration
@@ -142,8 +145,8 @@ The default currency for Moyasar is **SAR** (Saudi Riyal).
   <Step title="HTTPS Only">
     Webhooks must use HTTPS.
   </Step>
-  <Step title="Signature Verification">
-    Always configure the `webhook_secret` to enable HMAC-SHA256 signature verification.
+  <Step title="Shared-secret authentication">
+    Set the same shared secret in the Flexprice connection and Moyasar webhook. Flexprice compares the event's `secret_token` with the configured `webhook_secret`.
   </Step>
   <Step title="Key Rotation">
     Rotate API keys periodically from the Moyasar dashboard.
@@ -156,5 +159,5 @@ The default currency for Moyasar is **SAR** (Saudi Riyal).
 |-------|-------|----------|
 | Connection test fails | Invalid `Secret Key` | Verify the key in Moyasar Dashboard. |
 | Webhook not updating invoice | Event type mismatch | Ensure specific `payment_paid` event is selected. |
-| Webhook signature error | Wrong `Webhook Secret` | Update the secret in Flexprice connection. |
+| Webhook authentication failed | The `secret_token` does not match the configured secret | Set the same value as **Webhook signing secret** in Flexprice and **Secret Token** in Moyasar. |
 | Invoice not syncing | Missing credentials | Ensure connection is active and valid. |
