@@ -3,16 +3,17 @@ title: "HubSpot Invoice Sync"
 description: "How Flexprice pushes finalized invoices to HubSpot and associates them with the customer's HubSpot contact"
 ---
 
-Invoice sync creates a HubSpot invoice for each finalized Flexprice invoice whose customer is linked to a HubSpot contact. The HubSpot invoice carries the line items, total, tax, and due date, and is associated with the contact. Turn invoice sync on with the **Invoices** toggle on the [HubSpot connection](/integrations/hubspot/connection-setup), or with `sync_config.invoice.outbound` in the API.
+When **Push invoices** and **Sync automatically** are on, invoice sync creates a HubSpot invoice for each finalized Flexprice invoice whose customer is linked to a HubSpot contact. The HubSpot invoice carries the line items, total, tax, and due date, and is associated with the contact. **Sync automatically** is on by default when invoice push is enabled. Turn it off to push invoices manually from the invoice page. You can also enable invoice sync with `sync_config.invoice.outbound` in the API.
 
 ## When HubSpot invoice sync runs
 
 Flexprice pushes an invoice to HubSpot when all of these are true:
 
 1. The invoice is finalized.
-2. The **Invoices** toggle is on for the HubSpot connection.
-3. The invoice's customer is linked to a HubSpot contact. [Customer sync](/integrations/hubspot/customer-sync) creates this link, both for customers it creates and for existing customers it matches by email.
-4. The invoice has not been pushed to HubSpot before.
+2. The **Push invoices** toggle is on for the HubSpot connection.
+3. **Sync automatically** is on for the connection.
+4. The invoice's customer is linked to a HubSpot contact. [Customer sync](/integrations/hubspot/customer-sync) creates this link, both for customers it creates and for existing customers it matches by email.
+5. The invoice has not been pushed to HubSpot before.
 
 Flexprice starts the sync five seconds after the invoice is finalized, and tries up to three times. Invoice creation and finalization in Flexprice never wait for HubSpot. If all three attempts fail, Flexprice does not try again on its own; see [Retrying a HubSpot invoice sync](#retrying-a-hubspot-invoice-sync).
 
@@ -53,7 +54,7 @@ Flexprice adds one HubSpot line item for every line item on the Flexprice invoic
 
 ## Retrying a HubSpot invoice sync
 
-To push an invoice again, for example after you fix a missing scope or link its customer to a contact, call the integration sync endpoint with the invoice ID:
+To push an invoice manually, or retry a failed push, open the invoice and use the action for the HubSpot connection in its **Integrations** card. To trigger a retry through the API, call the integration sync endpoint with the invoice and HubSpot connection IDs:
 
 ```bash
 curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
@@ -62,11 +63,12 @@ curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
   -H "Content-Type: application/json" \
   -d '{
     "entity_type": "invoice",
-    "entity_id": "<INVOICE_ID>"
+    "entity_id": "<INVOICE_ID>",
+    "connection_id": "<CONNECTION_ID>"
   }'
 ```
 
-The endpoint sends the invoice to every connected provider that has invoice sync turned on. If the invoice was already pushed to HubSpot, Flexprice skips HubSpot.
+`connection_id` limits the request to HubSpot. Without it, the endpoint sends the invoice to every connected provider that has invoice sync turned on. If the invoice was already pushed to HubSpot, Flexprice skips HubSpot.
 
 ## Troubleshooting HubSpot invoice sync
 
