@@ -153,9 +153,11 @@ The grace period is read each time the overdue and auto-cancellation checks run,
 
 **Key:** `invoice_config`
 
-Controls invoice number generation (prefix, format, sequence, timezone), payment terms and due dates, and automatic finalization of draft invoices.
+Controls invoice number generation (prefix, format, sequence, timezone), payment terms and due dates, automatic processing of period-end drafts, and automatic finalization of eligible draft invoices.
 
 In the console, select the environment you want to configure, then go to **Settings → Invoicing → Invoices**. Under **Dates and delivery**, use **Payment due** to choose **A number of days** and enter a whole number from 1 to 365, or select **Due on receipt**, **End of month**, or **End of next month**. The console previews the due date for an invoice issued today.
+
+The console's Invoices panel also controls automatic finalization. To control automatic processing of period-end drafts, set `auto_process` through the Settings API below.
 
 Sandbox and Production have separate defaults for subscription invoices. A contract's own payment terms take precedence over the environment default. One-off invoices use the due date supplied for each invoice.
 
@@ -176,6 +178,7 @@ Sandbox and Production have separate defaults for subscription invoices. A contr
   "due_date_days": number,
   "payment_terms": string,
   "finalization_delay_seconds": number,
+  "auto_process": boolean,
   "auto_finalize": boolean
 }
 ```
@@ -189,11 +192,22 @@ Sandbox and Production have separate defaults for subscription invoices. A contr
 * **`due_date_days`**: Optional. Defaults to `1`. Accepts non-negative integers. Subscription invoices use this fallback when neither the subscription nor the environment has payment terms. The API imposes no maximum, and the console's **A number of days** selector accepts 1–365. A value of `0` makes the invoice due on its issue date.
 * **`payment_terms`**: Optional environment default for subscription invoices. A day term from `1 NET` to `365 NET`, or `DUE_ON_RECEIPT`, `END_OF_MONTH`, or `END_OF_NEXT_MONTH`. A subscription's own terms take precedence over the environment default, which takes precedence over `due_date_days`. Send an empty string to clear the environment default. Omitting the field in a partial update keeps its current value.
 * **`finalization_delay_seconds`**: Optional, defaults to `7200`. Integer, in seconds. How long Flexprice waits before finalizing a draft invoice on its own. For a `SUBSCRIPTION_CYCLE` draft, the wait starts at the period end or the draft's creation, whichever is later. For any other draft, it starts at the draft's last compute.
+* **`auto_process`**: Optional, defaults to `true`. Boolean. Whether Flexprice schedules the period-end workflow to compute `SUBSCRIPTION_CYCLE` drafts. Turning it off stops new workflows from being scheduled, but already-scheduled workflows may still compute their drafts. This is separate from `auto_finalize`, which controls whether eligible computed drafts are finalized automatically. See [Automatic Processing](#automatic-processing).
 * **`auto_finalize`**: Optional, defaults to `true`. Boolean. Whether Flexprice automatically finalizes eligible draft invoices. See [Automatic Finalization](#automatic-finalization).
 
 To set or clear the environment default, send `PUT /v1/settings/invoice_config`. This endpoint requires a user account with the `super_admin` role. For API-key requests, use a [secret API key](/docs/rbac/manage-api) created for that user in the target environment. The key determines which environment Flexprice updates.
 
-This request sets a `30 NET` environment default and a 14-day fallback.
+To disable automatic processing of period-end drafts in the target environment, send:
+
+```json
+{
+  "value": {
+    "auto_process": false
+  }
+}
+```
+
+This separate request sets a `30 NET` environment default and a 14-day fallback.
 
 ```json
 {
@@ -228,6 +242,7 @@ When creating a new setting via API, defaults are:
   "suffix_length": 5,
   "due_date_days": 1,
   "finalization_delay_seconds": 7200,
+  "auto_process": true,
   "auto_finalize": true
 }
 ```
@@ -253,16 +268,22 @@ Generated: `INV20250100001`, `INV20250100002`.
 - **IANA names (recommended):** `America/New_York`, `Europe/London`, `Asia/Tokyo`, `UTC`.
 - **Common abbreviations:** `EST`, `CST`, `MST`, `PST`, `GMT`, `CET`, `EET`, `IST`, `JST`, `KST`, `AEST`, `AWST`, and more.
 
+### Automatic Processing
+
+`auto_process` controls whether Flexprice schedules the period-end workflow that computes `SUBSCRIPTION_CYCLE` drafts. It is enabled by default. Turning it off stops new workflows from being scheduled, but does not cancel workflows already scheduled; those may still compute their drafts. Turning it back on does not itself catch up drafts skipped while it was off.
+
+The separate `draft_invoice_recompute_config` setting is off by default; set its value to `{"enabled": true}` to enable the daily job. It runs for published subscriptions with active subscription status, recomputes unfinalized past-period drafts, and can create and compute the current-period draft. This path is independent of `auto_process` and `auto_finalize`. It does not select inactive subscriptions; for an existing draft subscription invoice on an inactive subscription, use [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2). If daily recompute is off, use the same endpoint to catch up a skipped draft. Add `?finalize=false` to keep the recalculated invoice in `DRAFT`; recalculation finalizes by default, regardless of `auto_finalize`.
+
 ### Automatic Finalization
 
 `auto_finalize` controls whether Flexprice automatically finalizes eligible computed draft invoices. It is enabled by default.
 
 * **When enabled:** Flexprice finalizes eligible computed drafts automatically. Period-end `SUBSCRIPTION_CYCLE` drafts wait until `finalization_delay_seconds` has passed.
 * **When disabled:** Eligible computed invoices stay in `DRAFT`. To recompute a period-end `SUBSCRIPTION_CYCLE` draft and keep it open for review, call [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2) with `?finalize=false`. The endpoint finalizes by default, even when `auto_finalize` is off. After review, use [Finalize invoice](/api-reference/invoices/finalize-invoice). Finalization may refresh a stale subscription draft that has no manual edits when commitment or instalment data has changed. Its line items may differ from those you reviewed.
-* **Daily recompute**: With `draft_invoice_recompute_config` enabled (`"enabled": true`, off by default), drafts that are not yet finalized are recomputed once a day, including drafts for billing periods that have already ended.
+* **Daily recompute**: `draft_invoice_recompute_config` is off by default. When enabled, the daily job recomputes unfinalized past-period `SUBSCRIPTION_CYCLE` drafts for published, active subscriptions and can create and compute a current-period draft. It runs independently of `auto_process`; see [Automatic Processing](#automatic-processing) for inactive subscriptions and manual catch-up.
 
 <Info>
-  Disabling `auto_finalize` keeps subscription invoices from opening, trial-end, threshold, and cut-short billing in `DRAFT`; it also keeps replacement invoices created by recalculating a subscription invoice in `DRAFT`. For a mid-period change, the subscription invoice gate applies only when the invoice type is `SUBSCRIPTION`; `ONE_OFF` change invoices and billable direct `ONE_OFF` or `CREDIT` requests without checkout retain their immediate-finalization path. Checkout can keep an invoice in draft until payment.
+  Disabling `auto_finalize` does not stop subscription invoices from being created or computed; it keeps opening, trial-end, threshold, and cut-short subscription invoices, plus replacement invoices from subscription recalculation, in `DRAFT` instead of finalizing them immediately. For a mid-period change, the subscription invoice gate applies only when the invoice type is `SUBSCRIPTION`; `ONE_OFF` change invoices and billable direct `ONE_OFF` or `CREDIT` requests without checkout retain their immediate-finalization path. Checkout can keep an invoice in draft until payment.
 </Info>
 
 ---
