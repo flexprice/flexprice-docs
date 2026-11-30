@@ -1,25 +1,109 @@
 ---
 title: "Core Concepts"
-description: "How Flexprice turns usage into invoices: usage events, features, plans and prices, customers, subscriptions, and invoices, and how each one feeds the next"
+description: "How Flexprice turns usage into invoices, end to end: usage events, features, plans and prices, entitlements, customers, subscriptions, credits, and invoices"
+mode: "wide"
 ---
 
-Flexprice bills usage through six concepts that build on each other. Your application sends usage events, features aggregate those events into quantities, and prices put a rate on each quantity. A subscription puts one customer on one plan, and every billing period of that subscription ends in an invoice. The pages in this group cover each concept in that order, with the decisions that keep billing accurate.
+Flexprice bills from the usage your product reports. Your application sends usage events, features count them, and the prices on a plan charge for what was counted. A subscription puts a customer on a plan, and each billing period ends in an invoice that coupons, credits, and tax adjust before payment is collected. This page walks through that path and links to the part of the docs that covers each step.
 
 <img className="block dark:hidden" src="/images/docs/core-concepts/billing-path-light.png" alt="Flexprice billing path: usage events reach features by event_name and customers by external_customer_id, features are priced on plans, a subscription takes a plan's prices for one customer, and each billing period produces an invoice" />
 <img className="hidden dark:block" src="/images/docs/core-concepts/billing-path-dark.png" alt="Flexprice billing path: usage events reach features by event_name and customers by external_customer_id, features are priced on plans, a subscription takes a plan's prices for one customer, and each billing period produces an invoice" />
 
-## How the core concepts connect
+## How Flexprice Works End to End
 
-| Concept | What it is | How it connects to the rest |
-| ------- | ---------- | --------------------------- |
-| **[Usage events](/docs/core-concepts/send-usage-events)** | A record of one piece of usage by one customer, sent by your application | Its `event_name` decides which features count it, and its `external_customer_id` decides which customer it belongs to |
-| **[Features](/docs/core-concepts/features)** | Something you meter or grant access to | A metered feature aggregates matching events into a quantity that a usage price charges for |
-| **[Plans and prices](/docs/core-concepts/plans-and-prices)** | A price charges for a feature's usage or a fixed fee, and a plan bundles prices, entitlements, and credit grants | A new subscription copies the plan's matching prices into its own line items |
-| **[Customers](/docs/core-concepts/customers)** | The account you bill, identified by your own External ID | A customer holds subscriptions, and its External ID links it to its usage |
-| **[Subscriptions](/docs/core-concepts/subscriptions)** | One customer on one plan, from a start date, in one currency and billing period | Bills the customer's usage against its line items, and raises an invoice for each billing period |
-| **[Invoices](/docs/core-concepts/invoices)** | The bill for a stretch of time | Collects advance fees and the usage of the period that ended, then applies discounts, credits, and tax |
+<Steps>
+  <Step title="Send usage events">
+    Your application sends an event each time a customer uses something you bill for. Its `event_name` says what was used, and its `external_customer_id` says which customer used it. See [Event Ingestion](/docs/core-concepts/send-usage-events).
+  </Step>
+  <Step title="Count usage with features">
+    A metered feature counts the events whose `event_name` matches its own and combines them, for example as the sum of `input_tokens`, into a quantity for each customer and billing period. Boolean, static, and config features describe what a plan includes instead of counting usage. See [Features](/docs/product-catalogue/features/overview).
+  </Step>
+  <Step title="Package features into plans">
+    A plan holds prices, entitlements, and credit grants. A usage price charges for a metered feature's quantity, a fixed price charges a recurring or one-time fee, and an entitlement sets what a customer on the plan can use. See [Plans and Prices](/docs/product-catalogue/plans/overview).
+  </Step>
+  <Step title="Create customers">
+    A customer is the account you bill. Its External ID must equal the `external_customer_id` in its usage events, including letter case. See [Customers](/docs/customers/overview).
+  </Step>
+  <Step title="Subscribe customers to plans">
+    A subscription puts one customer on one plan from a start date, in one currency and billing period. It copies the plan's matching prices into its own line items and bills only those. See [Subscribe a Customer to a Plan](/docs/core-concepts/subscriptions).
+  </Step>
+  <Step title="Invoice and collect payment">
+    A subscription raises an invoice when it starts, for the fees billed in advance, and at the end of each billing period, for that period's usage and the next period's advance fees. Flexprice applies coupons, prepaid credits, and tax, finalizes the invoice, and then collects payment. See [Invoices](/docs/invoices/overview).
+  </Step>
+</Steps>
 
-## Billing mistakes the core concepts prevent
+## Core Entities
+
+<CardGroup cols={2}>
+  <Card icon="bolt" title="Usage Events" href="/docs/core-concepts/send-usage-events">
+    Records of usage your application sends, one per action or reading.
+  </Card>
+  <Card icon="cubes" title="Features" href="/docs/product-catalogue/features/overview">
+    What you sell: metered usage, or access that a plan includes.
+  </Card>
+  <Card icon="layer-group" title="Plans and Prices" href="/docs/product-catalogue/plans/overview">
+    The templates subscriptions copy: prices, entitlements, and credit grants.
+  </Card>
+  <Card icon="key" title="Entitlements" href="/docs/product-catalogue/features/linking-to-plans">
+    What a customer on a plan can use: access, usage limits, and values.
+  </Card>
+  <Card icon="users" title="Customers" href="/docs/customers/overview">
+    The accounts you bill, matched to their usage by External ID.
+  </Card>
+  <Card icon="rotate" title="Subscriptions" href="/docs/core-concepts/subscriptions">
+    One customer on one plan, invoiced every billing period.
+  </Card>
+  <Card icon="wallet" title="Credits and Wallets" href="/docs/wallet/create">
+    Purchased and free credits that a customer spends on usage.
+  </Card>
+  <Card icon="file-invoice" title="Invoices" href="/docs/invoices/overview">
+    The bill for each period: fees, usage, discounts, credits, and tax.
+  </Card>
+</CardGroup>
+
+## Frequently Asked Questions
+
+### How Do I Use Features?
+
+Create a feature for each thing you sell. A metered feature counts the usage events whose `event_name` matches its own exactly, including case, and combines them with an aggregation such as Count, Sum, or Max. Boolean, static, and config features never count usage: they describe access, such as SSO, a support tier, or a rate limit. To put a feature to use, add it to a plan as a usage price, an entitlement, or both. See [Features](/docs/product-catalogue/features/overview) and [Meter Usage with Features](/docs/core-concepts/features).
+
+### How Do I Charge for Usage?
+
+Add a usage price for a metered feature to a plan. A usage price charges a flat amount per unit, an amount per package of units, or by tiers, and it's always billed in arrears, on the invoice raised when the billing period ends. A customer pays it once they're subscribed to the plan. See [Choosing the type, billing model, and cadence of a price](/docs/core-concepts/plans-and-prices#choosing-the-type-billing-model-and-cadence-of-a-price).
+
+### Do I Need to Create a Customer Before Sending Usage Events?
+
+No. Flexprice stores events for an `external_customer_id` that has no customer yet, and counts them once a customer with that External ID exists. The usage is billed once that customer has a subscription whose billing period covers each event's timestamp. See [Sending usage events before the customer exists](/docs/core-concepts/send-usage-events#sending-usage-events-before-the-customer-exists).
+
+### How Do I Limit What a Customer Can Use?
+
+Add an entitlement to the plan. A metered entitlement sets a usage limit and how often it resets, and a boolean entitlement turns access on or off. Flexprice doesn't block usage over a limit: your application reads the customer's entitlements, for example with [Get customer entitlements](/api-reference/customers/get-customer-entitlements), and decides what to allow. With both an entitlement and a usage price on a metered feature, the price bills only the usage above the limit. See [Link Features to Plans](/docs/product-catalogue/features/linking-to-plans) and [Combining entitlements and prices](/docs/core-concepts/plans-and-prices#combining-entitlements-and-prices-on-a-metered-feature).
+
+### How Do I Give a Customer Prepaid or Free Credits?
+
+Credits live in a wallet, and a customer can have one active wallet per currency and wallet type. Top up a wallet with purchased credits that the customer pays for, or with free credits, and add credit grants to a plan to give every subscriber credits. When an invoice is finalized, the customer's active prepaid wallets in the invoice's currency pay down its usage charges, and fixed fees and tax stay due. See [Create a Wallet](/docs/wallet/create) and [Top Up a Wallet](/docs/wallet/top-up).
+
+### How Do I Give One Customer a Custom Price?
+
+Override the price on that customer's subscription instead of copying the plan. Pass `override_line_items` when you create the subscription to set its own amount, tiers, or quantity for a plan price, or change a live subscription's price with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item). Every other subscriber keeps the plan's price. See [Price Overrides](/docs/product-catalogue/plans/price-overrides).
+
+### How Do I Move a Customer to Another Plan?
+
+Preview the change, then execute it. [Execute a plan change (v2, swap in place)](/api-reference/subscriptions/execute-a-plan-change-v2-swap-in-place) keeps the subscription and its ID and swaps the plan's line items. [Execute subscription plan change](/api-reference/subscriptions/execute-subscription-plan-change) cancels the subscription and creates a new one. Both require `proration_behavior`, and both can apply the change now or at the end of the billing period. See [Upgrade & Downgrade](/docs/subscriptions/upgrade-and-downgrade).
+
+### When Does Flexprice Create an Invoice?
+
+A subscription raises its first invoice when it's created, for the fees billed in advance, unless it starts as a draft or in a trial. When each billing period ends, it raises an invoice for that period's usage and in-arrears charges and for the next period's advance fees. Flexprice computes that invoice a few hours after the period ends, which leaves time for late usage, and then finalizes it. Plan changes, progressive billing thresholds, and one-off charges raise invoices of their own. See [How Flexprice Invoices Work](/docs/core-concepts/invoices).
+
+### What Happens to Usage That Arrives After an Invoice Is Computed?
+
+It isn't on that invoice. While the invoice is a draft, recompute it with [Recalculate draft invoice](/api-reference/invoices/recalculate-draft-invoice-v2). Once it's finalized, recalculating it voids it and creates a replacement, and voiding moves any payment into the customer's wallet, so bill the difference on a one-off invoice when the invoice is already paid. Sending late usage within an hour of the period end avoids both. See [Billing usage that arrives after the invoice is computed](/docs/core-concepts/invoices#billing-usage-that-arrives-after-the-invoice-is-computed).
+
+### How Do I Collect Payment?
+
+Connect a payment provider, such as Stripe or Razorpay, from [Integrations](/integrations/introduction). With `collection_method` set to `charge_automatically`, the default, Flexprice charges each finalized subscription invoice to the customer's saved payment method and wallet credits. With `send_invoice`, Flexprice doesn't charge, and the customer pays the invoice themselves. For self-serve signups, [Checkout](/docs/checkout/overview) hosts the payment page and activates the subscription once the customer pays. To record a payment received outside Flexprice, such as a bank transfer, see [Record a Payment for a Subscription](/docs/subscriptions/record-payment).
+
+## Billing Mistakes the Core Concepts Prevent
 
 Each of these is accepted without an error and shows up only on an invoice:
 
