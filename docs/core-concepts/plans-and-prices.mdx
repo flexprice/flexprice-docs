@@ -1,13 +1,13 @@
 ---
 title: "Create Plans and Prices"
-sidebarTitle: "Plans and Prices"
+sidebarTitle: "Pricing Best Practices"
 description: "How a plan carries prices, entitlements, and credit grants to subscriptions, and how to set up and change prices so each subscription bills correctly"
 ---
 
 A plan is the template you create subscriptions from. Its prices charge for the metered features you defined and for fixed fees, and a new subscription copies the plan's matching prices into its own line items. A price set up wrong bills nothing, blocks subscription creation, or leaves existing subscribers on an old rate.
 
 <Info>
-  Create a plan with [Create plan](/api-reference/plans/create-plan), then add prices with [Create price](/api-reference/prices/create-price) or [Create prices in bulk](/api-reference/prices/create-prices-in-bulk), with `entity_type` set to `PLAN` and `entity_id` set to the plan's ID. Add entitlements with [Create entitlement](/api-reference/entitlements/create-entitlement). For step-by-step setup, see [Creating a plan](/docs/product-catalogue/plans/create) and [Updating a Plan Price](/docs/product-catalogue/plans/update-price).
+  Create a plan with [Create plan](/api-reference/plans/create-plan), then add prices with [Create price](/api-reference/prices/create-price) or [Create prices in bulk](/api-reference/prices/create-prices-in-bulk), with `entity_type` set to `PLAN` and `entity_id` set to the plan's ID. Add entitlements with [Create entitlement](/api-reference/entitlements/create-entitlement). For step-by-step setup, see [Create a Plan](/docs/product-catalogue/plans/create) and [Update a Plan Price](/docs/product-catalogue/plans/update-price).
 </Info>
 
 ## Packaging prices, entitlements, and credit grants in a plan
@@ -168,11 +168,13 @@ To move existing subscribers to new usage prices, call [Synchronize plan prices]
 You can run the sync as soon as you schedule a change: the old line item then ends at `effective_from`, and the new one starts there. [Get subscription (V2)](/api-reference/subscriptions/get-subscription-v2) returns `plan_prices_out_of_sync: true` until the sync reaches a subscription.
 
 <Warning>
-  The sync adds usage prices only, but it ends the line item of any plan price that has ended, fixed prices included. After you change a fixed price, a subscription that the sync processes loses the old fixed charge and doesn't get the new one. Move existing subscribers to a new fixed amount with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item) first: a line item updated that way points to a price of its own, which the sync leaves alone.
+  The sync adds usage prices only, but it ends the line item of any plan price that has ended, fixed prices included. After you change a fixed price, a subscription loses the old fixed charge the next time a sync processes it and never gets the new one. The sync skips subscriptions that already have the plan's latest usage prices, so this can happen in a later sync, after a usage price changes. Before you sync, move each active subscriber to the new fixed amount with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item), and give it the same `effective_from` as the price change: it defaults to now, which would start the new amount early. A line item updated that way points to a price of its own, which the sync leaves alone.
+
+  Update subscription line item and [Create subscription line item](/api-reference/subscriptions/create-subscription-line-item) accept active subscriptions only, so you can't move a trialing, draft, or incomplete subscription ahead of the sync. Once it's active, look at its old fixed line item. With no `end_date`, update it. If a sync has set an `end_date`, even a future one, create a line item for the new price instead, with `start_date` at that `end_date` and the old line item's `quantity`: an update copies the end date onto the new version, so the new amount would stop on the same day. To leave existing subscribers on the old amount altogether, give new customers a clone of the plan with the new fixed price instead of changing the price in place.
 </Warning>
 
 <CardGroup cols={2}>
-  <Card title="Plans" icon="layer-group" href="/docs/product-catalogue/plans/overview">
+  <Card title="Plans and Prices" icon="layer-group" href="/docs/product-catalogue/plans/overview">
     What a plan contains and how you manage plans in Flexprice.
   </Card>
   <Card title="Tiered Pricing" icon="calculator" href="/docs/product-catalogue/plans/billing-models/tiered">
@@ -181,7 +183,7 @@ You can run the sync as soon as you schedule a change: the old line item then en
   <Card title="Advance vs Arrear" icon="clock" href="/docs/product-catalogue/plans/charges/advance-vs-arrear">
     When a charge is billed relative to the period it covers.
   </Card>
-  <Card title="Updating a Plan Price" icon="refresh" href="/docs/product-catalogue/plans/update-price">
+  <Card title="Update a Plan Price" icon="refresh" href="/docs/product-catalogue/plans/update-price">
     Change a plan price and sync the change to existing subscriptions.
   </Card>
 </CardGroup>

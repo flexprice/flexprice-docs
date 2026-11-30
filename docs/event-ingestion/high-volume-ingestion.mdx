@@ -18,11 +18,11 @@ One request per usage event works while volume is low. Once you send more than a
 - **Invalid JSON, a timestamp that isn't RFC 3339, more than 1000 events, or an oversized body** reject the whole request before any event in it is accepted.
 - **A missing `event_name` or `external_customer_id`, or a message that exceeds the message size limit,** can return `400` after other events in the array were accepted.
 
-If the request failed before processing, fix it and resend. If the batch may have been partly accepted, replay it only if every event in the original request had an `event_id` and `timestamp`. Keep both values on each event. Correct missing required fields before resending.
+If the request failed before processing, fix it and resend. If the batch may have been partly accepted, resend each event that had an `event_id` and `timestamp` in the original request, with both values unchanged: a copy Flexprice already accepted is deduplicated. Correct missing required fields before resending.
 
-If the `400` says `Event exceeds the maximum allowed message size`, split and resend the batch only if every event in the original request had an `event_id` and `timestamp`. Keep both original values on each event in the smaller requests. The response doesn't identify which events failed. If an event still returns the size error on its own, reduce its payload and resend it with those same values.
+If the `400` says `Event exceeds the maximum allowed message size`, split the events that had an `event_id` and `timestamp` into smaller requests and resend them with both original values. The response doesn't identify which events failed. If an event still returns the size error on its own, reduce its payload and resend it with those same values.
 
-If any event was originally sent without an `event_id` or `timestamp`, resend only events you can confirm were never accepted. An event missing from the [Event Debugger](/docs/event-ingestion/event-debugger) may still be processing. See [Idempotency and Deduplication](/docs/core-concepts/usage-events/idempotency#resending-a-failed-bulk-request) for how to handle network errors, timeouts, and `5xx` responses.
+An event originally sent without an `event_id` or `timestamp` can't be deduplicated: resend it only if you can confirm it was never accepted. An event missing from the [Event Debugger](/docs/event-ingestion/event-debugger) may still be processing. See [Idempotency and Deduplication](/docs/event-ingestion/idempotency#resending-a-failed-bulk-request) for how to handle network errors, timeouts, and `5xx` responses.
 
 ## Batching usage events with the SDKs
 
@@ -119,10 +119,10 @@ If your usage already flows through Kafka or another stream, run the [Flexprice 
 - **Watch processing lag.** A `202` means Flexprice accepted the events; metering runs asynchronously behind it. The [Event Monitoring](/docs/event-ingestion/monitoring) endpoint returns `consumption_lag`, the number of accepted events still waiting to be processed in your environment.
 
 <CardGroup cols={2}>
-  <Card title="Send Usage Events with the API and SDKs" icon="paper-plane" href="/docs/core-concepts/usage-events/sending-events">
+  <Card title="Send Usage Events with the API and SDKs" icon="paper-plane" href="/docs/event-ingestion/sending-events">
     Authentication, single and bulk requests, and the responses to handle.
   </Card>
-  <Card title="Backfill Past Usage" icon="clock-rotate-left" href="/docs/core-concepts/usage-events/backfill">
+  <Card title="Backfill Past Usage" icon="clock-rotate-left" href="/docs/event-ingestion/backfill">
     Load historical usage and get it onto draft or finalized invoices.
   </Card>
 </CardGroup>
