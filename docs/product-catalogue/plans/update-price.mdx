@@ -1,5 +1,5 @@
 ---
-title: "Updating a Plan Price"
+title: "Update a Plan Price"
 description: "Update a plan price's amount, tiers, or metadata — and safely propagate the change to all active subscribers using the price sync workflow."
 ---
 
@@ -86,7 +86,7 @@ Response: the new price object (`id` will be different from the original).
 
 ## Syncing the Change to Existing Subscribers
 
-After a pricing field update, existing subscriptions are **not automatically updated**. You must run the price sync workflow to propagate the new price to all active subscribers on the plan.
+After a pricing field update, existing subscriptions are **not automatically updated**. You must run the price sync workflow to propagate the new price to all active subscribers on the plan. The sync moves usage prices only: for a fixed price, read [What Sync Does After a Price Update](#what-sync-does-after-a-price-update) before you sync.
 
 ### Why Manual Sync?
 
@@ -159,10 +159,16 @@ The workflow response doesn't report how many line items changed. To spot-check 
 
 When you update a price, the old price gets an `end_date` and a new price is created. The sync workflow:
 
-1. **Terminates** existing line items that reference the old price (their `end_date` is set to match the old price's `end_date`)
-2. **Creates** new line items for the new price on all subscriptions that don't have one yet
+1. **Terminates** existing line items that reference the old price, fixed or usage (their `end_date` is set to match the old price's `end_date`)
+2. **Creates** new line items for the new price on all subscriptions that don't have one yet, for usage prices only
 
 Subscriptions with **overridden** line items (custom pricing) are **not affected** — their line items point to subscription-scoped prices, not the plan price you just updated.
+
+<Warning>
+  After you change a fixed price, a subscription loses the old fixed charge the next time a sync processes it and never gets the new one. The sync skips subscriptions that already have the plan's latest usage prices, so this can happen in a later sync, after a usage price changes. Before you sync, move each active subscriber to the new fixed amount with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item), and give it the same `effective_from` as the price update: it defaults to now, which would start the new amount early. A line item updated that way points to a price of its own, which the sync leaves alone.
+
+  Update subscription line item and [Create subscription line item](/api-reference/subscriptions/create-subscription-line-item) accept active subscriptions only, so you can't move a trialing, draft, or incomplete subscription ahead of the sync. Once it's active, look at its old fixed line item. With no `end_date`, update it. If a sync has set an `end_date`, even a future one, create a line item for the new price instead, with `start_date` at that `end_date` and the old line item's `quantity`: an update copies the end date onto the new version, so the new amount would stop on the same day. To leave existing subscribers on the old amount altogether, give new customers a clone of the plan with the new fixed price instead of changing the price in place.
+</Warning>
 
 ## Using `effective_from`
 

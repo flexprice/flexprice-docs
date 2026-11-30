@@ -1,0 +1,173 @@
+---
+title: "Can Flexprice Handle Runway's Pricing?"
+sidebarTitle: "Runway Pricing"
+description: "Model Runway Standard monthly subscription and included credits pricing in Flexprice"
+---
+
+Runway Standard costs $15 per month on monthly billing and includes 625 generation credits. This guide models one Standard subscription and checks consumption against its included credits.
+
+<Frame caption="Runway Individual plan comparison with monthly billing selected from the official site, 2026-11-30. This guide models only Standard monthly subscription and included credits.">
+  <img src="/images/pricing-teardowns/runway/runway-plan-comparison-2026-11-30.png" alt="Runway individual monthly comparison with Standard at $15 and 625 monthly credits" />
+</Frame>
+
+[View the official pricing page](https://runway.com/pricing).
+
+**Scope:** The USD Individual Standard subscription on monthly billing, with monthly plan credits and no purchased credits.
+
+**Not modeled:** Annual, team, and API plans, model-specific credit rates, credit purchases, plan changes, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | AI video and image generation |
+| Buyer | Individual creators |
+| Sales motion | Self-serve |
+| Billing mechanics | Fixed monthly fee; 625 credits per month; No rollover |
+
+## What Runway charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard subscription | $15 for one month with monthly billing selected | Use an advance fixed monthly price |
+| Plan credits | 625 per month, resetting within 24 hours of the billing day without carryover | Grant 625 rated credits at the monthly subscription boundary |
+| Purchased credits | Remain available until used and are separate from the monthly allowance | Keep purchases out of this meter and grant |
+
+## Design takeaways
+
+1. **Meter the cost of generations in credits.** A job count loses the different weights of models and settings. Send already rated credits to a SUM meter and let the entitlement compare the amount to 625. [Published terms](https://runway.com/pricing).
+2. **Keep paid balances separate from included credits.** Purchased credits persist while Standard credits expire. If you add purchases later, use a separate balance so the monthly entitlement reset cannot erase prepaid credits. [Published terms](https://help.runwayml.com/hc/en-us/articles/15124877443219-How-do-credits-work).
+
+## How Runway's pricing maps to Flexprice
+
+| Runway concept | Flexprice configuration |
+| --- | --- |
+| Base charge | Fixed monthly price of $15.00 USD in advance |
+| Quantity | One per subscription |
+| Renewal | Monthly anniversary billing from paid signup |
+| Rated generation credits | SUM of `credits_used` against a 625-unit monthly entitlement |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Runway Standard monthly subscription and included credits example",
+  "lookup_key": "runway_pricing_example",
+  "description": "The USD Individual Standard subscription on monthly billing, with monthly plan credits and no purchased credits"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. The amount is USD for the whole billing period per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_runway_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Standard monthly subscription and included credits",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "15.00"
+}
+```
+
+### Track the included allowance
+
+Create a [metered feature](/docs/product-catalogue/features/linking-to-plans) with `POST /features`.
+
+```json
+{
+  "name": "Rated generation credits",
+  "lookup_key": "runway_included_usage_credits_used",
+  "type": "metered",
+  "meter": {
+    "name": "Rated generation credits",
+    "event_name": "runway_included_usage",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "credits_used"
+    }
+  }
+}
+```
+
+Use the returned feature ID to create a [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) with `POST /entitlements`. The grant follows the monthly subscription period. Omit `grant_duration_value` and `grant_allocation_behavior` for a `subscription_period` grant. The entitlement measures included usage without generating a cash usage charge.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_runway_example",
+  "feature_id": "feat_runway_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "625",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+Use the paying Individual account as the customer. Start one monthly subscription on the first paid billing day.
+
+Use `POST /subscriptions` with the returned customer, plan, and price IDs. Select the price with `include_price_ids`. If you need to prepare the subscription ahead of the paid start, [save it as a draft](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) and activate it when billing begins. Creating an active advance-billed subscription can raise its opening invoice at creation.
+
+```json
+{
+  "customer_id": "cust_runway_example",
+  "plan_id": "plan_runway_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_runway_example"
+  ]
+}
+```
+
+Send one event per completed generation after your application has determined its credit cost. These are synthetic credit totals. The example omits model-specific rating. For the worked bill, send both totals to `POST /events` within one active subscription period.
+
+The subscription's `customer_id` is the ID Flexprice assigns to the customer. Use that same customer's [External ID](/docs/core-concepts/customers#choosing-an-external-id-for-each-customer) (`external_id`) as the event's `external_customer_id`, matching case exactly. In this example, the customer has ID `cust_runway_example` and External ID `account_runway_example`. Replace the sample timestamp with a UTC timestamp in the active period and reuse the event ID and timestamp on retry.
+
+```json
+{
+  "event_name": "runway_included_usage",
+  "event_id": "evt_runway_001",
+  "external_customer_id": "account_runway_example",
+  "timestamp": "2026-12-02T12:00:00Z",
+  "properties": {
+    "credits_used": "180"
+  }
+}
+```
+
+For the second event, set `event_id` to `evt_runway_002` and `credits_used` to `"240"`.
+
+A `202 Accepted` response means the event is queued for processing. A grant refresh evaluates usage already available to the meter, so the first read can show a partial total.
+
+While the billing period is active, call [Get customer usage summary](/api-reference/customers/get-customer-usage-summary) with `GET /customers/usage?customer_id=cust_runway_example&refresh_grants=true`, substituting the customer's Flexprice ID. In the metered feature's current `grant_state.allowances` window, expect `usage` of 420 and `remaining` of 205 once both events are counted. If the total is low, retry the read with increasing delays. If it stays low, check both event IDs, customer IDs, timestamps, and properties in the [Event Debugger](/docs/event-ingestion/event-debugger). [Refreshing on read](/docs/product-catalogue/features/entitlement-grants#refreshing-grant-usage) requires the server setting to be enabled.
+
+Use your application to enforce the included cap. For concurrent jobs, reserve the estimated usage before starting and reconcile with actual usage on completion. The meter tracks completed usage and the grant resets on the subscription boundary.
+
+## Worked bill
+
+Two rated generations totaling 180 and 240 credits use **420 of 625 credits**, leaving **205**. The monthly invoice remains **$15.00** before taxes. The next cycle starts with a new 625-credit quota.
+
+## Pricing sources
+
+- Individual monthly Standard rate and included credits. [Runway pricing](https://runway.com/pricing).
+- Signup billing day, monthly renewal and monthly credit reset. [Runway subscription terms](https://help.runwayml.com/hc/en-us/articles/50205612565779-Managing-your-subscription).
+- 625 Standard credits, no carryover, and separate purchased balances. [Runway credit rules](https://help.runwayml.com/hc/en-us/articles/15124877443219-How-do-credits-work).
+
+Pricing checked on 2026-11-30.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

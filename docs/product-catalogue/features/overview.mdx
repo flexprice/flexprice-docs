@@ -1,43 +1,58 @@
 ---
 title: "Features"
-description: "Features are the building blocks of Flexprice plans, defining what customers can access, how much they can use and how they are charged, from API calls to SSO"
+description: "Features are what you sell in Flexprice: metered usage you count from events, and boolean, static, and config features that set what each plan includes"
 ---
 
-A Feature in Flexprice represents a unit of functionality that customers can access, use, or be billed for.
-
-They form the foundational building blocks of your product offering. Features define what customers can do, how much they can use, and how they are charged—like API endpoints, storage limits, premium dashboards, priority support, or advanced analytics.
+A feature is something you sell: usage you count, such as tokens or API calls, or something a plan includes, such as SSO or 10 seats. You define each feature once, then use it in plans and addons in two ways: a usage price charges for a metered feature, and an entitlement sets what a customer on the plan can use.
 
 <Frame>
-  ![](/images/FeatureManagement.jpg)
+  ![Illustration of a feature list with metered, static, and boolean features, a feature type picker, and usage limit bars](/images/FeatureManagement.jpg)
 </Frame>
 
-**Types of features**
+Manage features in the dashboard under **Product catalog** → **Features**, or with the [Create feature](/api-reference/features/create-feature) API.
 
-Flexprice allows you to define three types of features:
+## Feature Types
 
-* **Metered Features**
+Pick the type when you create the feature. It can't be changed later.
 
-* **Boolean Features**
+| Type | Use it for | Example | What an entitlement to it sets |
+|------|------------|---------|-------------------------------|
+| **Metered** | Usage you charge for or limit, counted from the events you send | Input tokens, API calls, GPU hours | A usage limit and how often it resets |
+| **Boolean** | Access that is on or off | SAML SSO, audit logs | Whether the feature is enabled |
+| **Static** | A fixed value for each plan | 10 seats, a support tier | The value, such as `10` or `priority` |
+| **Config** | Settings your application reads | Rate limits, model lists | A JSON configuration value |
 
-* **Static Features**
+Only a metered feature counts usage and can carry a usage price. Boolean, static, and config features are entitlements only: they tell your application what the customer's plan includes, and they never add a charge.
 
-<Frame>
-  ![Feature Comparison Table](/images/docs/product-catalogue/features/overview/feature-comparison-table.png)
-</Frame>
+## How a Metered Feature Counts Usage
 
-**Boolean Features**
-Boolean Features represent capabilities or functionalities that customers either have access to or don't—essentially a simple on/off switch.
+A metered feature has a meter that turns events into a quantity for each customer and billing period:
 
-For example, in a SaaS platform offering AI models shown above, a Boolean Feature like **SAML SSO Authentication** might be available only in higher-tier plans. In this case, customers on Plan 1 would not have access to SAML authentication, while those on Plan 2 would.
+- **Event name:** the feature counts events whose `event_name` matches exactly, including case.
+- **Filters:** optional property values an event must carry to count, such as `model` is `gpt-4o`.
+- **Aggregation:** how matching events combine, such as Count, Sum of `input_tokens`, or Max. See [Aggregation Types](/docs/product-catalogue/features/aggregation/overview).
 
-**Metered Features**
+The event name, aggregation, and usage reset are fixed once the feature exists, so test a feature with real-looking events before you price it. [Meter Usage with Features](/docs/core-concepts/features) covers how to choose each setting and what can go wrong.
 
-Metered Features track quantifiable usage by customers, allowing you to bill them based on how much they use. These features capture dynamic, variable usage over time. It forms the backbone for accurate invoicing, usage analysis, and flexible pricing plans.
+## How Features Reach a Customer
 
-In the above example, a metered feature tracks the number of **GPT tokens** processed per month. A customer on Plan 1 may have a limit of 10,000 tokens per month, while a customer on Plan 2 could have 1,000,000 tokens per month.
+1. **Create the feature**, as described in [Create a Feature](/docs/product-catalogue/features/create).
+2. **Add it to a plan or addon** as a usage price, an entitlement, or both. See [Plans and Prices](/docs/product-catalogue/plans/overview).
+3. **Subscribe the customer** to the plan. Their usage then bills on the subscription's invoices, and [Get customer entitlements](/api-reference/customers/get-customer-entitlements) returns what they can use.
 
-**Static Features**
+## Feature Guides
 
-Static Features represent fixed attributes or configurations of your product that don't dynamically change based on usage. They are generally consistent and predefined per pricing plan or tier. Unlike Metered Features or Boolean Features, Static Features remain constant and serve as descriptors of a plan’s benefits.
-
-In this example, the Available Models is a static feature.
+<CardGroup cols={2}>
+  <Card title="Create a Feature" icon="plus" href="/docs/product-catalogue/features/create">
+    Create a feature of any type in the dashboard.
+  </Card>
+  <Card title="Create a Metered Feature" icon="gauge" href="/docs/event-ingestion/creating-a-metered-feature">
+    Set the event name, filters, aggregation, and units, field by field.
+  </Card>
+  <Card title="Aggregation Types" icon="calculator" href="/docs/product-catalogue/features/aggregation/overview">
+    How each aggregation turns events into a quantity.
+  </Card>
+  <Card title="Metered Feature Use Cases" icon="lightbulb" href="/docs/product-catalogue/features/use-cases">
+    Worked setups for AI tokens, GPU time, and API requests.
+  </Card>
+</CardGroup>

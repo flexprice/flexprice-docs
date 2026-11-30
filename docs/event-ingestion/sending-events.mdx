@@ -4,7 +4,7 @@ sidebarTitle: "API and SDKs"
 description: "Send usage events to Flexprice with the events API or the Go, Python, and TypeScript SDKs: authentication, single and bulk requests, and the responses to handle"
 ---
 
-Send usage events from your servers to the events API, directly or through an SDK. This page covers authentication, single and bulk requests, and the responses and errors to handle. For what to put in each field and how to keep delivery reliable, start with [Send Usage Events](/docs/core-concepts/send-usage-events).
+Send usage events from your servers to the events API, directly or through an SDK. This page covers authentication, single and bulk requests, and the responses and errors to handle. For what to put in each field and how to keep delivery reliable, start with [Event Ingestion](/docs/core-concepts/send-usage-events).
 
 <Info>
   The endpoints are [Ingest event](/api-reference/events/ingest-event) and [Bulk ingest events](/api-reference/events/bulk-ingest-events) in the API Reference. When your events already flow through a stream such as Kafka, the [Flexprice Collector](/docs/collectors/overview) sends them for you.
@@ -93,7 +93,7 @@ A single event returns `202 Accepted` with its event ID:
 
 ### Sending usage events in bulk
 
-`POST /v1/events/bulk` takes 1 to 1000 events in an `events` array, in a request body of up to 32 MiB. It returns `202` with `{"message": "Events accepted for processing"}` and no event IDs. Use it whenever you send more than a few events at a time: [High-Volume Ingestion](/docs/core-concepts/usage-events/high-volume-ingestion) covers batching.
+`POST /v1/events/bulk` takes 1 to 1000 events in an `events` array, in a request body of up to 32 MiB. It returns `202` with `{"message": "Events accepted for processing"}` and no event IDs. Use it whenever you send more than a few events at a time: [High-Volume Ingestion](/docs/event-ingestion/high-volume-ingestion) covers batching.
 
 ```bash
 curl --request POST \
@@ -125,10 +125,10 @@ curl --request POST \
 | Status | Meaning | What to do |
 | ------ | ------- | ---------- |
 | **`202`** | Accepted for processing | Nothing. While you integrate, confirm counts in the Event Debugger |
-| **`400`** | The request is malformed: invalid JSON, a timestamp that isn't RFC 3339, a missing `event_name` or `external_customer_id`, more than 1000 events, or a body over 32 MiB | Don't retry. Move the event to a dead letter queue and fix the payload |
+| **`400`** | Malformed JSON, an invalid timestamp, more than 1000 events, or a body over 32 MiB rejects the request before event processing. A missing `event_name` or `external_customer_id`, or a message over the size limit, can return `400` after other events in a bulk request were accepted. | Fix and resend a rejected single event or a bulk request that failed before processing. If part of a batch may have been accepted, follow the [bulk recovery steps](/docs/event-ingestion/high-volume-ingestion#recovering-failed-bulk-requests). |
 | **`401`** | Missing or invalid API key | Check the `x-api-key` header and the environment the key belongs to |
 | **`403`** | The API key isn't allowed to write events | Use a key with write access |
-| **`5xx`** or a network error | The request may or may not have been processed | Retry with the same `event_id` and `timestamp` |
+| **`5xx`** or a network error | Flexprice may have accepted some or all events | If every event originally had an `event_id` and `timestamp`, retry the whole request with both values unchanged. Otherwise, resend the events that had both, plus only those of the rest you can confirm were never accepted. |
 
 Errors other than `401` share one body, with the reason in `message`:
 
@@ -145,13 +145,13 @@ A `401` has a shorter body, such as `{"error": "Invalid API key"}`.
 To build these rules into a sender, with a durable queue, backoff, and a dead letter queue, see [Queuing and retrying usage events](/docs/core-concepts/send-usage-events#queuing-and-retrying-usage-events).
 
 <CardGroup cols={2}>
-  <Card title="Send Usage Events" icon="book-open" href="/docs/core-concepts/send-usage-events">
+  <Card title="Event Ingestion" icon="book-open" href="/docs/core-concepts/send-usage-events">
     What to put in a usage event, and how to queue, retry, and log events.
   </Card>
-  <Card title="Idempotency and Deduplication" icon="clone" href="/docs/core-concepts/usage-events/idempotency">
+  <Card title="Idempotency and Deduplication" icon="clone" href="/docs/event-ingestion/idempotency">
     How Flexprice recognizes a copy of an event, and how to make retries and heartbeats safe.
   </Card>
-  <Card title="High-Volume Ingestion" icon="gauge-high" href="/docs/core-concepts/usage-events/high-volume-ingestion">
+  <Card title="High-Volume Ingestion" icon="gauge-high" href="/docs/event-ingestion/high-volume-ingestion">
     Batch events with the bulk endpoint, the SDKs, or the Flexprice Collector.
   </Card>
   <Card title="Event Debugger" icon="bug" href="/docs/event-ingestion/event-debugger">
