@@ -1,0 +1,119 @@
+---
+title: "Can Flexprice Handle Jasper's Pricing?"
+sidebarTitle: "Jasper Pricing"
+description: "Model Jasper Pro monthly single seat pricing in Flexprice"
+---
+
+Jasper Pro lists $69 per seat per month on monthly billing and includes one seat. The plan bundles marketing content tools with defined customization allowances. Flexprice can model the paid single-seat subscription using a fixed monthly price.
+
+<Frame caption="Jasper complete Pro and Business comparison with Monthly selected from the official site, 2026-12-01. This guide models only Pro monthly single seat.">
+  <img src="/images/pricing-teardowns/jasper/jasper-plan-comparison-2026-12-01.png" alt="Jasper monthly Pro and Business pricing cards showing Pro at $69 per seat with one seat, 2 Brand Voices, 5 Knowledge assets and 3 Audiences" />
+</Frame>
+
+[View the official pricing page](https://www.jasper.ai/pricing).
+
+This example covers one USD Jasper Pro monthly subscription with its included single seat, starting after any trial.
+
+The worked bill excludes annual billing, Business contracts, extra-seat purchases, trial conversion, pauses, upgrades, refunds, taxes, and enforcement of customization allowances.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | AI marketing software |
+| Buyer | Individual marketers |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly paid term; Single included seat; Bundled customization allowances |
+
+## What Jasper charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro monthly | $69 USD per seat per month, including one seat | One $69.00 fixed monthly charge |
+| Annual alternative | $59 per month billed yearly with a 12-month commitment | A distinct annual offer outside this example |
+| Customization | 2 Brand Voices, 5 Knowledge assets and 3 Audiences | Application-level capacity checks, separate from the base-fee calculation |
+| Business | Custom pricing with team and governance capabilities | Additional team capacity requires its own verified offer |
+| Cancellation | Access continues through the end of the currently paid billing cycle | Start the worked example at a paid monthly boundary |
+
+## Design takeaways
+
+1. **Preserve the single-seat offer.** Pro's published card includes one seat, while Business handles additional team capabilities. Validate that this Pro example has quantity one. A larger team requires a separately verified offer and configuration. [Published terms](https://www.jasper.ai/pricing).
+2. **Treat customization counts as capacity.** The listed Brand Voices, Knowledge assets and Audiences describe how much a workspace can hold. If you extend the example, check current stored objects against those capacities. A monthly count of create requests would overcount objects that were deleted and replaced. [Published terms](https://www.jasper.ai/pricing).
+
+## How Jasper's pricing maps to Flexprice
+
+| Jasper concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $69.00 USD per unit |
+| Billing quantity | One personal subscription |
+| Paid term | Monthly subscription with the initial base fee in advance |
+| Product access and allowances | Application-managed alongside the base subscription |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Jasper Pro monthly single seat example",
+  "lookup_key": "jasper_pricing_example",
+  "description": "one USD Jasper Pro monthly subscription with its included single seat, starting after any trial"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_jasper_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Pro monthly single seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "69.00"
+}
+```
+
+Use the Pro account's payer as the customer. Validate that this subscription has one seat and start its first paid month after any trial. The customization capacities stay in the application for this base-fee example.
+
+Create or select the customer, then use `POST /subscriptions` with the returned plan and price IDs. `include_price_ids` selects the intended base charge. Send this request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_jasper_example",
+  "plan_id": "plan_jasper_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_jasper_example"
+  ]
+}
+```
+
+## Worked bill
+
+One Pro seat × $69.00 = **$69.00 for the paid month** before taxes. Keeping one Brand Voice or two Brand Voices leaves this base fee at $69.00. A request for a third Brand Voice exceeds the published Pro capacity and needs a product-level capacity decision. This example supplies no charge for that request.
+
+Verify that the opening invoice has a unit amount of $69.00, quantity 1, and a base-fee subtotal of $69.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- Pro is $69 monthly or $59 per month billed yearly, includes one seat and 2 Brand Voices, 5 Knowledge assets and 3 Audiences, with self-serve trial signup. [Jasper pricing and billing FAQ](https://www.jasper.ai/pricing).
+- Cancellation takes effect at the end of the already-paid billing cycle. [Jasper Pro cancellation guide](https://help.jasper.ai/hc/en-us/articles/18618705279899-Cancel-Your-Account-Pro-Plan).
+
+Pricing checked on 2026-12-01.
+
+## Related guide
+
+[Create a plan](/docs/product-catalogue/plans/create)

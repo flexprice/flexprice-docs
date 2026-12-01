@@ -1,0 +1,125 @@
+---
+title: "Can Flexprice Handle Granola's Pricing?"
+sidebarTitle: "Granola Pricing"
+description: "Model Granola Business monthly seats pricing in Flexprice"
+---
+
+Granola Business costs $14 per active workspace member per month. Everyone in a workspace shares one plan, and the subscription charge covers the upcoming period. Flexprice can represent a full-period Business bill with a monthly fixed price and a workspace seat quantity.
+
+<Frame caption="Granola complete Basic, Business and Enterprise card comparison from the official site, 2026-12-01. This guide models only Business monthly seats.">
+  <img src="/images/pricing-teardowns/granola/granola-plan-comparison-2026-12-01.png" alt="Granola Basic, Business and Enterprise cards showing Business at $14 per user per month with unlimited meeting notes and history" />
+</Frame>
+
+[View the official pricing page](https://www.granola.ai/pricing).
+
+This example covers one USD Business workspace with four active members and an unchanged seat count throughout a full monthly period.
+
+The worked bill excludes Basic and Enterprise, mid-cycle seat changes and their prorated adjustments, discounts, taxes, and product access enforcement.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | AI meeting notes |
+| Buyer | Individuals and small teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly advance billing; Active members per workspace |
+
+## What Granola charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Business | $14 USD per active member per month | $14.00 fixed monthly unit price |
+| Billing boundary | Each workspace has its own plan and seat count | One subscription per Business workspace |
+| Invitations | Pending invitations are free until accepted | Count joined members in the fixed-period snapshot |
+| Invoice timing | The base subscription covers the upcoming period. Mid-cycle changes create adjustments on the next invoice | Advance base fee for an unchanged roster. Seat adjustments require an additional workflow |
+
+## Design takeaways
+
+1. **Use the workspace as the subscription boundary.** A mixed-plan team needs separate workspaces because every member of a workspace shares the same plan. Keep a subscription and seat snapshot for each workspace so the payer can fund several workspaces independently. [Published terms](https://docs.granola.ai/help-center/managing-your-account/subscriptions-and-billing).
+2. **Separate renewal quantity from adjustment history.** Granola's invoice can combine the upcoming seat subscription with adjustments from earlier roster changes. A current member count reproduces the stable-roster base line. Reproducing a changing roster also requires dated seat history and a separate proration workflow. [Published terms](https://docs.granola.ai/help-center/managing-your-account/understanding-your-invoice).
+
+## How Granola's pricing maps to Flexprice
+
+| Granola concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $14.00 USD per unit |
+| Billing quantity | Active members in the workspace |
+| Paid term | Monthly subscription with the initial base fee in advance |
+
+## Configure the plan and subscription
+
+These requests are illustrative. Use your test environment and replace example IDs with the IDs returned by your setup. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`:
+
+```json
+{
+  "name": "Granola Business monthly seats example",
+  "lookup_key": "granola_pricing_example",
+  "description": "one USD Business workspace with four active members and an unchanged seat count throughout a full monthly period"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_granola_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Business monthly seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "14.00"
+}
+```
+
+Use the workspace payer as the customer and create one subscription for this workspace. Count four joined, active members. Two additional pending invitations contribute zero seats. Set the fixed-line quantity to four with a [line-item override](/docs/subscriptions/plan-price-overrides). Keep the roster unchanged for this full-period example.
+
+Create or select the customer, then use `POST /subscriptions` with the returned plan and price IDs. `include_price_ids` selects the intended base charge. Send this request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_granola_example",
+  "plan_id": "plan_granola_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_granola_example"
+  ],
+  "override_line_items": [
+    {
+      "price_id": "price_granola_example",
+      "quantity": "4"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Four active members × $14.00 = **$56.00 for the upcoming month** before taxes. The two pending invitations add $0.00. A workspace with five members for an entire period would cost $70.00. A member joining halfway through a period requires Granola's separate proration workflow and falls outside this calculation.
+
+Verify that the opening invoice has a unit amount of $14.00, quantity 4, and a base-fee subtotal of $56.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- Business is $14 per user per month for AI meeting notes and history. [Granola pricing](https://www.granola.ai/pricing).
+- One plan per workspace with one seat per active member and monthly Business billing. [Granola subscriptions and billing](https://docs.granola.ai/help-center/managing-your-account/subscriptions-and-billing).
+- The recurring subscription line covers the upcoming period, with separate prior-period adjustments for seat changes. [Granola invoice guide](https://docs.granola.ai/help-center/managing-your-account/understanding-your-invoice).
+- No Business seat minimum and pending invitations are billed only after acceptance. [Granola team pricing explanation](https://www.granola.ai/blog/granola-pricing-teams-per-user-enterprise).
+
+Pricing checked on 2026-12-01.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
