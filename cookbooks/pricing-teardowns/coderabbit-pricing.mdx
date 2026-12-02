@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle CodeRabbit's Pricing?"
+sidebarTitle: "CodeRabbit Pricing"
+description: "Model CodeRabbit Essentials monthly seats pricing in Flexprice"
+---
+
+CodeRabbit Essentials costs $30 per user per month on monthly billing. An organization buys a developer seat count, and unassigning a member frees a seat without reducing the bill. Flexprice can model the monthly purchase with a fixed per-seat price and the purchased seat count as quantity.
+
+<Frame caption="CodeRabbit Essentials, Team, Advanced and Enterprise cards with Monthly Plans selected from the official site, 2026-12-02. This guide models only Essentials monthly seats.">
+  <img src="/images/pricing-teardowns/coderabbit/coderabbit-plan-comparison-2026-12-02.png" alt="CodeRabbit Essentials, Team, Advanced and Enterprise pricing cards with Monthly Plans selected and Essentials at $30 per user per month" />
+</Frame>
+
+[View the official pricing page](https://www.coderabbit.ai/pricing).
+
+This example covers the Essentials monthly base fee for one USD self-serve organization with five purchased developer seats and no mid-cycle changes.
+
+The worked bill excludes annual billing, Team, Advanced and Enterprise, the trial, usage-based reviews, CodeRabbit Agent credits, INR billing, coupons, mid-cycle seat and plan changes and their prorated charges, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | AI code review |
+| Buyer | Software engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly advance seats; Purchased seat count; Reductions at next cycle |
+
+## What CodeRabbit charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Essentials monthly | $30 USD per user per month | $30.00 fixed monthly unit price |
+| Seat count | The organization chooses its developer seat count at checkout | Quantity equals purchased seats |
+| Unassigned seats | Unassigning a member frees the seat but does not reduce the bill | Assigned members can be fewer than the billed quantity |
+| Seat reductions | Lowering the seat count takes effect at the next billing cycle | Apply quantity decreases at the period boundary |
+| Agent credits | CodeRabbit Agent credits cost $1 each | A separate usage charge outside this base-fee example |
+
+## Design takeaways
+
+1. **Bill purchased seats.** CodeRabbit separates seat assignment from the paid seat count. Set the subscription quantity from purchased seats and keep assignment in the product, so an unassigned seat stays billable until the count is lowered. [Published terms](https://docs.coderabbit.ai/management/billing).
+2. **Apply increases now and decreases at renewal.** Added seats take effect immediately and are prorated. Card-paying organizations are billed for the change immediately, while invoice-paying organizations are billed at month end. Seat reductions take effect at renewal. Keep the date access changes separate from the date a charge appears. [Published terms](https://docs.coderabbit.ai/management/billing).
+
+## How CodeRabbit's pricing maps to Flexprice
+
+| CodeRabbit concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $30.00 USD per unit |
+| Billing quantity | Purchased developer seats |
+| Paid term | Monthly subscription with the base fee invoiced in advance |
+| Included usage and credits | Application-managed alongside the base subscription |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "CodeRabbit Essentials monthly seats example",
+  "lookup_key": "coderabbit_pricing_example",
+  "description": "the Essentials monthly base fee for one USD self-serve organization with five purchased developer seats and no mid-cycle changes"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_coderabbit_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Essentials monthly seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "30.00"
+}
+```
+
+Use the organization's billing admin as the customer and create one subscription for the organization. The organization purchased five developer seats and has assigned four of them. Set the fixed-line quantity to five with a [line-item override](/docs/subscriptions/plan-price-overrides). Keep the seat count unchanged for this full-cycle example.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_coderabbit_example",
+  "plan_id": "plan_coderabbit_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_coderabbit_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_coderabbit_example",
+      "quantity": "5"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Five purchased seats × $30.00 = **$150.00 for the upcoming month** before taxes. With four seats assigned, the unassigned fifth seat still contributes $30.00 because the bill follows the purchased count. Lowering the count to four would bill $120.00 from the next cycle.
+
+Verify that the opening invoice has a unit amount of $30.00, quantity 5, and a base-fee subtotal of $150.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- With Monthly Plans selected, Essentials is $30 per user per month, Team is $60 and Advanced is $90, with a 14-day trial. [CodeRabbit pricing](https://www.coderabbit.ai/pricing).
+- Organizations choose monthly or annual billing and a developer seat count. New subscriptions and added seats take effect immediately, invoices are generated for each billing cycle, and unassigning a member does not reduce the paid seat count. [CodeRabbit billing and plan management](https://docs.coderabbit.ai/management/billing).
+
+Pricing checked on 2026-12-02.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
