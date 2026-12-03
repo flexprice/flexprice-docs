@@ -111,11 +111,13 @@ X-Environment-ID: your_environment_id
   "subscription_id": "subs_01KX6ABC3T731GFVZDYH3Z19CP",
   "customer_id": "cust_01KX6ABC211T628N0NZHVMK2PZ",
   "plan_id": "plan_01KX5YWBTX2SZ76R7NPRAEBXZH",
-  "customer_aws_account_id": "222222222222",
-  "license_arn": "arn:aws:license-manager:us-east-1:222222222222:license:l-abc123xyz",
-  "product_code": "4qwerty789",
-  "dimension": "usage_fee",
-  "concurrent_agreements": true
+  "aws": {
+    "customer_aws_account_id": "222222222222",
+    "license_arn": "arn:aws:license-manager:us-east-1:222222222222:license:l-abc123xyz",
+    "product_code": "4qwerty789",
+    "dimension": "usage_fee",
+    "concurrent_agreements": true
+  }
 }
 ```
 
@@ -125,14 +127,14 @@ X-Environment-ID: your_environment_id
 | `subscription_id` | The Flexprice subscription for this buyer. Must exist and be active | ✅ |
 | `customer_id` | The Flexprice customer for this buyer. Must match the subscription's customer | ✅ |
 | `plan_id` | The Flexprice plan the subscription is on. Must match the subscription's plan | ✅ |
-| `customer_aws_account_id` | `CustomerAWSAccountId` from the `ResolveCustomer` response | ✅ |
-| `license_arn` | `LicenseArn` from the `ResolveCustomer` response | ✅ |
-| `product_code` | `ProductCode` from the `ResolveCustomer` response | ✅ |
-| `dimension` | The API identifier of your product's single usage dimension | ✅ |
-| `concurrent_agreements` | Whether your product is enrolled in AWS Concurrent Agreements. Defaults to `false` | ❌ |
+| `aws.customer_aws_account_id` | `CustomerAWSAccountId` from the `ResolveCustomer` response | ✅ |
+| `aws.license_arn` | `LicenseArn` from the `ResolveCustomer` response | ✅ |
+| `aws.product_code` | `ProductCode` from the `ResolveCustomer` response | ✅ |
+| `aws.dimension` | The API identifier of your product's single usage dimension | ✅ |
+| `aws.concurrent_agreements` | Whether your product is enrolled in AWS Concurrent Agreements. Defaults to `false` | ❌ |
 
 <Note>
-  Set `concurrent_agreements` to `true` for products enrolled in AWS Concurrent Agreements. For these products, AWS identifies the product by the `LicenseArn` and does not accept a `ProductCode`. Set it to `false` for legacy products.
+  Set `aws.concurrent_agreements` to `true` for products enrolled in AWS Concurrent Agreements. For these products, AWS identifies the product by the `LicenseArn` and does not accept a `ProductCode`. Set it to `false` for legacy products.
 </Note>
 
 ### Response
@@ -168,11 +170,34 @@ Registration rejects the request if any of these do not hold:
 
 The plan mapping stores your product-level AWS configuration, so it is created once and reused. Registering a second buyer on the same plan reuses the existing plan mapping rather than creating another one.
 
-This means `product_code`, `dimension`, and `concurrent_agreements` are set by the **first** agreement registered against a plan. Later registrations for that plan do not change them.
+This means `product_code`, `dimension`, and `concurrent_agreements` are set by the **first** agreement registered against a plan. Later registrations for that plan do not change them. To change them, see [Updating Agreement Details](#updating-agreement-details).
 
 <Check>
   Register every buyer for the same AWS product against the same Flexprice plan, with the same `product_code` and `dimension`.
 </Check>
+
+## Updating Agreement Details
+
+To change any AWS value stored at registration, or to link a new plan to your AWS product, use the [Link integration mapping API](/api-reference/integrations/link-integration-mapping) (`POST /v1/integrations/link`) with `provider_type` set to `aws_marketplace`.
+
+| `entity_type` | `entity_id` | `provider_entity_id` | `metadata` |
+|---------------|-------------|----------------------|------------|
+| `customer` | Flexprice customer ID | `CustomerAWSAccountId` | |
+| `subscription` | Flexprice subscription ID | `LicenseArn` | |
+| `plan` | Flexprice plan ID | `ProductCode` | `dimension`, `concurrent_agreements` |
+
+```json
+{
+  "entity_type": "plan",
+  "entity_id": "plan_01KX5YWBTX2SZ76R7NPRAEBXZH",
+  "provider_type": "aws_marketplace",
+  "provider_entity_id": "4qwerty789",
+  "metadata": {
+    "dimension": "usage_fee",
+    "concurrent_agreements": true
+  }
+}
+```
 
 ## Next Steps
 
@@ -188,3 +213,4 @@ This means `product_code`, `dimension`, and `concurrent_agreements` are set by t
 **API References**
 - [Create a Customer](/api-reference/customers/create-customer)
 - [Create a Subscription](/api-reference/subscriptions/create-subscription)
+- [Link Integration Mapping](/api-reference/integrations/link-integration-mapping)
