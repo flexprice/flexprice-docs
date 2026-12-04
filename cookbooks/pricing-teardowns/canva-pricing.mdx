@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle Canva's Pricing?"
+sidebarTitle: "Canva Pricing"
+description: "Model Canva's Business monthly regular-price seats in Flexprice"
+---
+
+Canva Business offers monthly per-person pricing and supports two billing models for teams. This guide uses a seat-billed team with three purchased seats at the regular monthly USD price, represented by a fixed price and quantity in Flexprice.
+
+<Frame caption="Canva monthly plan comparison, including the temporary introductory offer from the official site, 2026-12-04. This guide models only Business monthly regular-price seats.">
+  <img src="/images/pricing-teardowns/canva/canva-plan-comparison-2026-12-04.png" alt="Canva monthly Free, Pro, Business and Enterprise cards with Business regular US$25 and temporary US$12.50 per-person prices" />
+</Frame>
+
+[View the official pricing page](https://www.canva.com/pricing/).
+
+This example covers the regular USD Business monthly renewal fee for a web-billed, seat-based team with three purchased seats and no introductory discount.
+
+The worked bill excludes the temporary introductory offer, team-member-based billing, legacy Teams pricing, yearly terms, mobile-store subscriptions, AI usage and purchases, taxes, and mid-cycle seat changes or proration.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription, Per-seat |
+| Industry | Visual communication software |
+| Buyer | Marketing and design teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly purchased seats, Advance renewal fee |
+
+## What Canva charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Business regular monthly rate | US$25 per person per month before applicable tax | Fixed monthly USD price of $25.00 per purchased seat |
+| Visible promotion | The capture also shows US$12.50 per person for the first three months, a temporary 50% offer | The worked renewal uses the regular rate after any introductory discount |
+| Seat-based billing | Manage seats in settings identifies seat billing. An unaccepted invite or empty seat can remain billable until the seat is removed | Set the quantity from purchased seats |
+| Alternative team-member model | Without Manage seats, the bill can depend on who belongs to the team at the billing date | Check the account's billing model before deriving quantity |
+| Timing | Paid billing begins at upgrade and repeats monthly on a monthly plan. Seat additions appear on later bills, with a three-day cutoff | Use advance base billing for the stable roster and handle additions separately |
+
+## Design takeaways
+
+1. **Store the billing model with the subscription.** The same Business name can describe seat-billed and team-member-billed accounts. Persist that account setting alongside the quantity calculation so removing a person cannot silently reduce a still-purchased seat. [Published terms](https://www.canva.com/help/canva-business-billing/).
+2. **Keep the regular price independent of an offer.** The pricing card displays a temporary discount alongside the regular monthly rate. A reusable regular-price record can support subsequent renewals while a separately bounded discount handles an eligible introductory term. [Published terms](https://www.canva.com/pricing/).
+
+## How Canva's pricing maps to Flexprice
+
+| Canva concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $25.00 USD per unit |
+| Billing quantity | Purchased seats on a seat-billed Business team |
+| Paid term | Monthly subscription with the base fee invoiced in advance |
+| Included usage and credits | Application-managed alongside the base subscription |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Canva Business monthly regular-price seats example",
+  "lookup_key": "canva_pricing_example",
+  "description": "the regular USD Business monthly renewal fee for a web-billed, seat-based team with three purchased seats and no introductory discount"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_canva_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Business monthly regular-price seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "25.00"
+}
+```
+
+Use the team's payer as the customer. In Canva settings, confirm that **People → Manage seats** is available before applying this seat-based example. Keep three purchased seats for the whole modeled month and set the quantity to three through a [line-item override](/docs/subscriptions/plan-price-overrides). Removing a member or canceling an invitation can leave a paid empty seat. The regular-rate request below represents a renewal after any introductory discount has ended.
+
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_canva_example",
+  "plan_id": "plan_canva_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_canva_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_canva_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Three purchased seats at the regular monthly rate produce **3 × $25.00 = $75.00** for the coming month. Two assigned seats and one empty purchased seat still cost $75.00 under the selected seat-billing model. At the displayed introductory $12.50 rate, three eligible seats would instead be $37.50 during that offer, which requires a separate time-limited discount configuration.
+
+Verify that the opening invoice has a unit amount of $25.00, quantity 3, and a base-fee subtotal of $75.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+## Pricing sources
+
+- The USD monthly Business card shows the regular $25 per-person price alongside a 50% first-three-month introductory price of $12.50. [Canva pricing](https://www.canva.com/pricing/).
+- Business supports seat billing and team-member billing. Purchased seats can remain billable when empty. Paid billing begins immediately and renews monthly or yearly. [Canva Business billing](https://www.canva.com/help/canva-business-billing/).
+
+Pricing checked on 2026-12-04.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)

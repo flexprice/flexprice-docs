@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Front's Pricing?"
+sidebarTitle: "Front Pricing"
+description: "Model Front's Starter monthly seats in Flexprice"
+---
+
+Front Starter charges per seat and supports up to ten seats. This guide models three seats on its monthly plan using a fixed recurring price and subscription quantity in Flexprice.
+
+<Frame caption="Front monthly plan comparison from the official site, 2026-12-04. This guide models only Starter monthly seats.">
+  <img src="/images/pricing-teardowns/front/front-plan-comparison-2026-12-04.png" alt="Front Starter at $35 per seat per month, Professional at $85 and annual-only Enterprise with Billed Annually turned off" />
+</Frame>
+
+[View the official pricing page](https://front.com/pricing).
+
+This example covers the regular USD Starter monthly base fee for one Front account with three seats throughout a full billing month.
+
+The worked bill excludes annual pricing, Professional and Enterprise, trials, AI and other add-ons, channel fees, discounts, taxes, and mid-cycle license changes or proration.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription, Per-seat |
+| Industry | Customer support software |
+| Buyer | Customer support teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly seat fee, Advance billing, Ten-seat plan limit |
+
+## What Front charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter monthly | $35 USD per seat per month with Billed Annually off, up to ten seats | Fixed monthly price of $35.00 multiplied by three |
+| Annual comparison | Starter is $25 per seat per month when billed annually | Keep the monthly offer on its own price |
+| Invoice timing | Payment is due upfront and signup is charged immediately. Monthly renewals follow the signup date | Use advance invoicing with anniversary monthly billing |
+| License changes | New teammate charges are prorated and consolidated monthly. Removed licenses remain available through the renewal period | Keep the paid quantity separate from a count of currently active teammates |
+
+## Design takeaways
+
+1. **Keep the seat ceiling in application policy.** The Starter card caps the plan at ten seats. A dollar price and quantity alone do not enforce that ceiling, so validate the chosen quantity before creating or updating the subscription. [Published terms](https://front.com/pricing).
+2. **Separate renewal charges from adjustments.** Front consolidates new-user proration into later monthly invoices. Preserve the period for each adjustment when extending the model beyond a stable roster. [Published terms](https://help.front.com/en/articles/2426).
+
+## How Front's pricing maps to Flexprice
+
+| Front concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $35.00 USD per unit |
+| Billing quantity | Paid Starter seats on a stable roster |
+| Paid term | Monthly subscription with the base fee invoiced in advance |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Front Starter monthly seats example",
+  "lookup_key": "front_pricing_example",
+  "description": "the regular USD Starter monthly base fee for one Front account with three seats throughout a full billing month"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_front_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Starter monthly seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "35.00"
+}
+```
+
+Create one customer for the account's payer. For this example, keep three paid seats unchanged throughout the month and set the quantity to three with a [line-item override](/docs/subscriptions/plan-price-overrides). Validate Starter's ten-seat limit in your application before sending the request. Seat assignments and later license changes need their own ledger.
+
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_front_example",
+  "plan_id": "plan_front_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_front_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_front_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Three Starter seats at the monthly rate produce **3 × $35.00 = $105.00** in advance. The annual card's $25 monthly equivalent belongs to a different commitment. This bill has no prorated teammate additions.
+
+Verify that the opening invoice has a unit amount of $35.00, quantity 3, and a base-fee subtotal of $105.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+## Pricing sources
+
+- With Billed Annually off, Starter is $35 per seat monthly with up to ten seats, Professional is $85 and Enterprise is annual-only. [Front pricing](https://front.com/pricing).
+- Monthly and yearly subscriptions require payment upfront. Added teammates create prorated charges consolidated on monthly invoices. [Front billing](https://help.front.com/en/articles/2426).
+
+Pricing checked on 2026-12-04.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
