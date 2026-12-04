@@ -78,19 +78,20 @@ Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `
   "type": "FIXED",
   "billing_model": "FLAT_FEE",
   "invoice_cadence": "ARREAR",
-  "amount": "5.00"
+  "amount": "5.00",
+  "start_date": "2026-12-01T00:00:00Z"
 }
 ```
 
 Create the customer for the workspace owner. Confirm the organization qualifies for current Collect pricing. Deduplicate the workspace roster by member ID and count all four members, including an inactive member. This example holds the roster unchanged for the full period, so a fixed quantity of four represents the bill exactly. Use a [line-item override](/docs/subscriptions/plan-price-overrides) for that quantity. A changing roster needs a period-specific membership ledger and reconciliation before invoicing.
 
-For the full calendar-month example, create the subscription at the start of the month in the customer's billing timezone. Confirm the resulting period boundaries on the subscription.
+This illustrative full-month bill uses a [customer timezone](/docs/customers/timezone-aware-billing) of `UTC`. Set that timezone when creating the test customer, before creating the subscription. Both the price and subscription specify `start_date: "2026-12-01T00:00:00Z"`, so the first service period runs from December 1, 2026 at 00:00 UTC through January 1, 2027 at 00:00 UTC, exclusive. For another month or customer timezone, replace both start timestamps with the same month's opening local midnight expressed in RFC 3339.
 
 In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
 
 To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
 
-Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Use the explicit `start_date` below to include the whole calendar month even when submitting the request later in that month. Confirm the returned period boundaries match the intended service dates.
 
 With `invoice_cadence: "ARREAR"`, the base fee is invoiced when each monthly cycle ends, so the subscription's start raises no base-fee charge. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
 
@@ -111,7 +112,8 @@ With `invoice_cadence: "ARREAR"`, the base fee is invoiced when each monthly cyc
       "price_id": "price_expensify_example",
       "quantity": "4"
     }
-  ]
+  ],
+  "start_date": "2026-12-01T00:00:00Z"
 }
 ```
 
