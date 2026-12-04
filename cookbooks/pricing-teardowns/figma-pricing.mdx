@@ -12,7 +12,7 @@ Figma Professional sells Full, Dev, and Collab seats with different prices and p
 
 [View the official pricing page](https://www.figma.com/pricing/).
 
-This example covers the regular USD monthly Professional Full-seat fee for one team with three purchased Full seats throughout the term.
+This example covers the regular USD monthly Professional Full-seat fee for one team with three purchased Full seats assigned throughout the term.
 
 The worked bill excludes Dev and Collab seat charges, annual commitments, other plans, AI-credit accounting and add-ons, discounts, taxes, and mid-term seat changes or proration.
 
@@ -34,12 +34,13 @@ The worked bill excludes Dev and Collab seat charges, annual commitments, other 
 | Other seat types | Monthly Dev seats are $15 and Collab seats are $5. View seats are free | Keep distinct paid seat types as separate prices when expanding the model |
 | Commitment | Annual Professional Full seats display $16 per month. This example uses the monthly $20 offer | Use MONTHLY with billing_period_count 1 |
 | Billing and additions | Monthly invoices charge for the next month's seats. Added seats can also incur a prorated adjustment for the ending period | Invoice the stable base quantity in advance. Handle seat-change adjustments separately |
+| Monthly renewal quantity | Seats unassigned throughout the month do not renew the following month | Reconcile the next term's quantity from seat-assignment history before invoicing |
 | Included AI | The Full-seat card includes 3,000 AI credits per month | Track allowance access separately from the seat fee |
 
 ## Design takeaways
 
 1. **Preserve the seat type.** A team can buy several kinds of access at different rates. Keep a price and quantity for each seat type so a Full-seat count cannot accidentally price Dev or Collab access. [Published terms](https://www.figma.com/pricing/).
-2. **Bill purchased capacity.** Figma permits buying seats before assigning them. Derive the Full-seat quantity from the purchased-seat ledger and retain assignments as a separate application record. [Published terms](https://help.figma.com/hc/en-us/articles/360041061034-Manage-billing-on-the-Professional-plan).
+2. **Reconcile seats at renewal.** Figma permits buying seats before assigning them, but monthly seats left unassigned throughout the month do not renew. Retain purchase and assignment history so the current term's capacity and next term's quantity can be calculated separately. [Published terms](https://help.figma.com/hc/en-us/articles/360041061034-Manage-billing-on-the-Professional-plan).
 
 ## How Figma's pricing maps to Flexprice
 
@@ -60,7 +61,7 @@ The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/cre
 {
   "name": "Figma Professional Full seats on monthly billing example",
   "lookup_key": "figma_pricing_example",
-  "description": "the regular USD monthly Professional Full-seat fee for one team with three purchased Full seats throughout the term"
+  "description": "the regular USD monthly Professional Full-seat fee for one team with three purchased Full seats assigned throughout the term"
 }
 ```
 
@@ -82,7 +83,7 @@ Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `
 }
 ```
 
-Use the team as the subscription scope and its payer as the customer. Read the purchased Full-seat count from your application and set it through a [line-item override](/docs/subscriptions/plan-price-overrides). The example keeps three purchased Full seats for the entire month, even if only two are assigned. Free View access adds no Full-seat quantity.
+Use the team as the subscription scope and its payer as the customer. Read the purchased Full-seat count from your application and set it through a [line-item override](/docs/subscriptions/plan-price-overrides). The worked example keeps all three seats assigned throughout the month. Free View access adds no Full-seat quantity. Before each renewal, reconcile assignment history and apply the next term's quantity through a [subscription line-item update](/docs/subscriptions/subscription-line-item-overrides#updating-a-line-item), effective at that renewal boundary before its invoice computes. Flexprice does not infer Figma seat assignments from this fixed quantity.
 
 
 In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
@@ -116,14 +117,14 @@ Creating an active advance-billed subscription can raise its opening invoice imm
 
 ## Worked bill
 
-Three purchased Full seats at $20.00 each produce **3 × $20.00 = $60.00** for the coming month. Two assigned seats and one unassigned purchased seat still produce $60.00. The seat fee stays the same when AI consumption varies within this base-fee example.
+Three purchased and assigned Full seats at $20.00 each produce **3 × $20.00 = $60.00** for the coming month. If one purchased seat instead stays unassigned throughout the month, it does not renew. Update the next term's quantity to two before its invoice computes, giving **2 × $20.00 = $40.00** at renewal. The seat fee stays the same when AI consumption varies within this base-fee example.
 
 Verify that the opening invoice has a unit amount of $20.00, quantity 3, and a base-fee subtotal of $60.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
 
 ## Pricing sources
 
 - The monthly Professional card shows Full seats at $20, Dev at $15, and Collab at $5, with separate annual rates and AI allowances. [Figma pricing](https://www.figma.com/pricing/).
-- Purchased seats are available for the billing term. Monthly invoices include the next month's seats and separately prorated additions. [Figma Professional billing](https://help.figma.com/hc/en-us/articles/360041061034-Manage-billing-on-the-Professional-plan).
+- Purchased seats are available for the billing term. Monthly invoices include the next month's seats and separately prorated additions. Seats unassigned throughout the month do not renew the following month. [Figma Professional billing](https://help.figma.com/hc/en-us/articles/360041061034-Manage-billing-on-the-Professional-plan).
 
 Pricing checked on 2026-12-04.
 
