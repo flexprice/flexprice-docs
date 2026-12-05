@@ -145,7 +145,9 @@ Test each feature before real usage depends on it:
 1. Create the feature, a plan with a usage price for it, and a test customer subscribed to that plan.
 2. Send events that cover each filter value, plus one without the aggregated property. If other features already count the event name, wait 10 minutes after creating or changing the feature.
 3. Look up each event in the [Event Debugger](/docs/event-ingestion/event-debugger), or with [Get event](/api-reference/events/get-event) and its `id` and `external_customer_id`. A `processed` event shows the feature and price it was billed to, and the quantity in `qty_total`. For a `failed` event, `debug_tracker.failure_point.failure_point_type` names the step that failed: `meter_lookup` means no feature matched the event's name and filters.
-4. Compare the totals with [Get usage analytics](/api-reference/events/get-usage-analytics), filtered by `external_customer_id` and `feature_ids`. It reads the same usage records that invoices bill.
+4. Compare `total_usage` from [Get usage analytics](/api-reference/events/get-usage-analytics) with the usage quantity on the invoice line. Filter by `external_customer_id` and `feature_ids`, and use the same billing period.
+
+The analytics response reports `event_count` for each result and time bucket. It counts matching metered records, so duplicate records can count more than once until they are merged. This count is separate from the billed quantity. A [COUNT meter](/docs/product-catalogue/features/aggregation/count) still calculates usage from distinct event IDs.
 
 <Note>
   When several features count one event, Get event can show only one of them. Get usage by meter doesn't predict invoices: it reads raw events, applies a feature's filters only when you pass them, and doesn't evaluate an `expression`.
