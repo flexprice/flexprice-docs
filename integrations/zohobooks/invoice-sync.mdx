@@ -1,13 +1,13 @@
 ---
 title: 'Zoho Books Invoice Sync'
-description: 'How finalized Flexprice invoices, contacts, items, GST details and payments are written to Zoho Books, and the settings that shape them'
+description: 'How finalized Flexprice invoices are sent to Zoho Books automatically or manually, and how contacts, items, GST details and payments sync'
 ---
 
-Your billing runs in Flexprice, but revenue, receivables and GST returns are reported from Zoho Books. With **Push invoices** on, every finalized Flexprice invoice is created in Zoho Books with the right contact, line items, service dates and tax codes. When the Flexprice invoice is paid, the payment is recorded in Zoho too, so the two ledgers close together.
+Your billing runs in Flexprice, but revenue, receivables and GST returns are reported from Zoho Books. With **Push invoices** and **Sync automatically** on, every finalized Flexprice invoice is created in Zoho Books with the right contact, line items, service dates and tax codes. **Sync automatically** is on by default. Turn it off to push finalized invoices manually from the invoice page. When the Flexprice invoice is paid, the payment is recorded in Zoho too, so the two ledgers close together.
 
 ## How It Works
 
-1. **An invoice is finalized in Flexprice.** Flexprice creates the matching invoice in Zoho Books within moments. Draft invoices never sync.
+1. **An invoice is finalized in Flexprice.** With **Sync automatically** on, Flexprice creates the matching invoice in Zoho Books within moments. When it is off, push a finalized invoice from its invoice page. Draft invoices are not synced.
 2. **The customer is matched or created as a Zoho contact.** See [Contacts](#contacts).
 3. **Each price becomes a Zoho item.** See [Items](#items).
 4. **Flexprice adopts the Zoho invoice number.** The Flexprice invoice's number is replaced with the number Zoho assigned, and `metadata.zoho_invoice_id` stores the Zoho invoice ID. Both systems then show the same invoice number on PDFs and statements.
@@ -129,6 +129,8 @@ Flexprice can fill Zoho invoice custom fields in three ways:
 | `metadata_custom_fields` | A Flexprice metadata value, from the invoice (`source: "invoice"`) or the customer (`source: "customer"`), copied as is. |
 | `global_custom_fields` | The same fixed value on every invoice, for example `"Flexprice"` in a "Billing system" field. |
 
+In the console, open **Configure** on the Zoho card and set these mappings in **Sync** > **Custom fields**. The API equivalents are listed under [Invoice Sync Settings](#invoice-sync-settings).
+
 Create the fields in Zoho Books first: open **Settings** > **Sales** > **Invoices**, go to the **Fields** tab and click **New Field**. Refer to a field by its **API Field Name** (starting with `cf_`) or its numeric field ID. You can map up to 50 fields in total, and each Zoho field only once.
 
 <Frame>
@@ -187,7 +189,7 @@ Partial payments are not recorded in Zoho; only the fully paid invoice is. If th
 
 ### Invoice approval
 
-If your Zoho organization requires invoice approval, set `submit_for_approval` to `true`. Before recording a payment, Flexprice submits a draft Zoho invoice for approval and records the payment once Zoho approves it.
+If your Zoho organization requires invoice approval, turn on **Submit invoices for approval** in the Zoho connection's **Configure** > **Sync** section, or set `submit_for_approval` to `true` through the API. Before recording a payment, Flexprice submits a draft Zoho invoice for approval and records the payment once Zoho approves it.
 
 Approval is configured in Zoho Books under **Settings** > **Sales** > **Invoices** > **Approvals**. Use **New Custom Approval** to add a rule that approves invoices created by Flexprice without manual review.
 
@@ -201,7 +203,7 @@ Approval is configured in Zoho Books under **Settings** > **Sales** > **Invoices
 
 ## Invoice Sync Settings
 
-Settings beyond the sync switches and payment gateways are set through the API, in `sync_config.invoice_sync_settings`:
+Set service-period, metadata and fixed custom fields, approval, the deposit account and payment gateways in the Zoho connection's **Configure** > **Sync** section. `normalize_fixed_to` and `payment_mode` are API-only. The API equivalents are stored in `sync_config.invoice_sync_settings`:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -214,7 +216,7 @@ Settings beyond the sync switches and payment gateways are set through the API, 
 | `deposit_to_account_id` | numeric Zoho account ID | Undeposited Funds | Account recorded payments are deposited to. With [credit note sync](/integrations/zohobooks/credit-note-sync) on, it is required, must be a Bank or Cash account, and is the account credit notes are refunded from |
 | `payment_gateways` | `{ enabled, gateways, paypal_payment_method }` | Off | Online payment options on synced invoices |
 
-`PUT /v1/connections/{id}` replaces the whole `sync_config`, so send every field you want to keep:
+`PUT /v1/connections/{id}` replaces the whole `sync_config`. First retrieve the existing connection and base the request on its complete current `sync_config`; copy all current fields and values you are not changing (including fields not shown here) before sending. This example is for a manual-mode connection (`sync_automatically: false`). For an automatic connection, retain `sync_automatically: true` in `outbound_options` instead. Omitting `outbound_options` uses the default-on behavior.
 
 ```bash
 curl -X PUT https://api.cloud.flexprice.io/v1/connections/<CONNECTION_ID> \
@@ -222,7 +224,11 @@ curl -X PUT https://api.cloud.flexprice.io/v1/connections/<CONNECTION_ID> \
   -H "Content-Type: application/json" \
   -d '{
     "sync_config": {
-      "invoice":  { "inbound": false, "outbound": true },
+      "invoice": {
+        "inbound": false,
+        "outbound": true,
+        "outbound_options": { "sync_automatically": false }
+      },
       "customer": { "inbound": true,  "outbound": false },
       "invoice_sync_settings": {
         "normalize_fixed_to": "MONTHLY",
@@ -251,7 +257,9 @@ curl -X PUT https://api.cloud.flexprice.io/v1/connections/<CONNECTION_ID> \
 
 ## Re-syncing an Invoice
 
-To push an invoice by hand, or to update a Zoho invoice after its Flexprice invoice or customer changed:
+To push a finalized invoice manually, open it in the Flexprice console and use the push action for the Zoho connection in the invoice's **Integrations** card. **Push invoices** must be on. This action is available when **Sync automatically** is off.
+
+To update an invoice already in Zoho after its Flexprice invoice or customer changed, use the API with `resync: true` and a published Zoho Books connection ID:
 
 ```bash
 curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
@@ -261,13 +269,16 @@ curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
     "entity_type": "invoice",
     "entity_id": "<INVOICE_ID>",
     "method": "push",
+    "connection_id": "<CONNECTION_ID>",
     "resync": true
   }'
 ```
 
-- Without `resync`, an invoice that is already in Zoho is left as it is.
-- With `resync: true`, Flexprice updates the Zoho contact, then rebuilds the Zoho invoice. Invoices that are paid, partially paid or void in Zoho are not changed.
-- The call returns once the sync is queued. Subscribe to the `invoice.sync.success` and `invoice.sync.failed` [webhook events](/developers/webhooks/event-catalog) to learn the outcome; failures carry Zoho's error message.
+* A published Zoho Books `connection_id` selects the provider type; the actual connection is resolved from the invoice's billing-entity scope, not the ID's Zoho organization.
+* Without `connection_id`, the endpoint dispatches invoice handlers for all providers in that scope. For an unpaid invoice on a `charge_automatically` subscription with a saved Razorpay mandate, the Razorpay handler attempts auto-charge before checking whether **Push invoices** is enabled.
+* Without `resync`, an invoice that is already in Zoho is left as it is.
+* With `resync: true`, Flexprice updates the Zoho contact, then rebuilds the Zoho invoice. Invoices that are paid, partially paid or void in Zoho are not changed.
+* The call returns once the sync is queued. Subscribe to the `invoice.sync.success` and `invoice.sync.failed` [webhook events](/developers/webhooks/event-catalog) to learn the outcome; failures carry Zoho's error message.
 
 ## Limitations
 
