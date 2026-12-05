@@ -1,0 +1,127 @@
+---
+title: "Can Flexprice Handle Shopify's Pricing?"
+sidebarTitle: "Shopify Pricing"
+description: "Model Shopify Basic monthly pricing in Flexprice"
+---
+
+Shopify Basic costs $39 per month when the store pays monthly. Shopify bills its subscription on a 30-day cycle, and the monthly plan price appears on the bill issued at the end of that cycle. Flexprice can represent this with a fixed price that repeats every 30 days and is invoiced in arrears.
+
+<Frame caption="Shopify Basic, Grow, Advanced and Plus cards with Pay monthly selected from the official site, 2026-12-02. This guide models only Basic monthly.">
+  <img src="/images/pricing-teardowns/shopify/shopify-plan-comparison-2026-12-02.png" alt="Shopify Basic, Grow, Advanced and Plus pricing cards with Pay monthly selected and Basic at $39 per month" />
+</Frame>
+
+[View the official pricing page](https://www.shopify.com/pricing).
+
+This example covers the Basic subscription fee for one USD store on monthly billing after any trial or introductory offer.
+
+The worked bill excludes annual billing, the introductory monthly offer, Grow, Advanced, Plus and POS Pro, card rates and third-party transaction fees, app subscriptions, shipping labels, domains, taxes, refunds, and plan changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Commerce platform |
+| Buyer | Small online merchants |
+| Sales motion | Self-serve |
+| Billing mechanics | 30-day billing cycle; Plan fee billed at cycle end; Separate transaction fee rates |
+
+## What Shopify charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic monthly | $39 USD per month with Pay monthly selected | One $39.00 fixed price |
+| Billing cycle | Monthly subscriptions are billed every 30 days in UTC | `billing_period: "DAILY"` with `billing_period_count: 30` |
+| Invoice timing | The plan price is included in the bill issued at the end of the billing cycle | `invoice_cadence: "ARREAR"` for the plan fee |
+| Annual alternative | Annual billing charges the full year upfront at a discounted effective monthly rate | A separate annual offer outside this example |
+| Sales fees | Card rates and third-party transaction fees vary by plan | Separate usage-based charges outside this base-fee setup |
+
+## Design takeaways
+
+1. **Model the 30-day cycle literally.** Shopify bills monthly plans every 30 days, so a 31-day calendar month can contain two bills. The bill dates can drift relative to the day of the month. A 30-day interval preserves that behavior. [Published terms](https://help.shopify.com/en/manual/your-account/manage-billing/managing-your-bills/viewing-your-bills/billing-cycles-thresholds).
+2. **Invoice the plan fee at the end of the cycle.** The help center places the monthly plan price on the bill issued at the end of the assigned cycle. An arrears cadence keeps the opening invoice free of the base fee and bills it with the cycle it covers. [Published terms](https://help.shopify.com/en/manual/intro-to-shopify/pricing-plans/pricing-overview).
+
+## How Shopify's pricing maps to Flexprice
+
+| Shopify concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed 30-day price of $39.00 USD per unit |
+| Billing quantity | One subscription for the store |
+| Paid term | 30-day subscription with the base fee invoiced at the end of each cycle |
+| Sales and processing fees | Separate usage-based charges outside this example |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Shopify Basic monthly example",
+  "lookup_key": "shopify_pricing_example",
+  "description": "the Basic subscription fee for one USD store on monthly billing after any trial or introductory offer"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full 30-day USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_shopify_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "DAILY",
+  "billing_period_count": 30,
+  "display_name": "Basic monthly",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ARREAR",
+  "amount": "39.00"
+}
+```
+
+Use the store owner's billing account as the customer and start the subscription when paid monthly billing begins. The fixed-line quantity is one store subscription. Use a UTC start timestamp to match the billing dates in the worked example.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+With `invoice_cadence: "ARREAR"`, the base fee is invoiced when each 30-day cycle ends, so the subscription's start raises no base-fee charge. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_shopify_example",
+  "plan_id": "plan_shopify_example",
+  "currency": "usd",
+  "billing_period": "DAILY",
+  "billing_period_count": 30,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_shopify_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+A store that starts paid monthly billing on 2027-01-01 at 00:00 UTC completes its first 30-day cycle on 2027-01-31 at 00:00 UTC. One Basic subscription × $39.00 = **$39.00 on the bill for that cycle** before taxes and sales fees. The next cycle ends on 2027-03-02, so February 2027 contains no plan bill. Over 2027, 30-day cycles end on 12 dates and produce $468.00 in Basic fees. In a 31-day month such as May 2027 the store receives two Basic bills, on May 1 and May 31.
+
+After the first cycle ends and the period-end draft computes, verify that the invoice has a unit amount of $39.00, quantity 1, and a base-fee subtotal of $39.00. Compare the invoice's service dates with the 30-day cycle before collecting payment. Keep [automatic processing](/docs/settings/settings#automatic-processing) enabled so Flexprice computes the period-end draft.
+
+
+## Pricing sources
+
+- Basic is $39 per month with Pay monthly selected and lists card rates from 2.9% + 30 cents USD for online commerce. [Shopify pricing](https://www.shopify.com/pricing).
+- The monthly plan price is a recurring charge included in the bill issued at the end of the assigned 30-day billing cycle. [Shopify plan fees and billing](https://help.shopify.com/en/manual/intro-to-shopify/pricing-plans/pricing-overview).
+- A monthly subscription is billed every 30 days in UTC, so a 31-day month can contain two bills. [Shopify billing cycles and thresholds](https://help.shopify.com/en/manual/your-account/manage-billing/managing-your-bills/viewing-your-bills/billing-cycles-thresholds).
+
+Pricing checked on 2026-12-02.
+
+## Related guide
+
+[Create a plan](/docs/product-catalogue/plans/create)

@@ -1,0 +1,133 @@
+---
+title: "Can Flexprice Handle Quo's Pricing?"
+sidebarTitle: "Quo Pricing"
+description: "Model Quo Starter annual seats pricing in Flexprice"
+---
+
+Quo Starter costs $15 per user per month on annual billing, billed annually at $180 per user. Every person added to the workspace is billed, and each plan includes one phone number per user. Flexprice can model the annual seat subscription with a fixed per-user annual price.
+
+<Frame caption="Quo Starter, Business and Scale cards on annual billing from the official site, 2026-12-02. This guide models only Starter annual seats.">
+  <img src="/images/pricing-teardowns/quo/quo-plan-comparison-2026-12-02.png" alt="Quo Starter, Business and Scale pricing cards on annual billing with Starter at $15 per user per month billed annually at $180" />
+</Frame>
+
+[View the official pricing page](https://www.quo.com/pricing).
+
+This example covers the Starter annual base fee for one USD workspace with three users and an unchanged roster for the full year.
+
+The worked bill excludes monthly billing, Business and Scale, the free trial, additional phone numbers, international calling and messaging, carrier registration fees, automation and Sona credits, mid-term invitations and their prorated charges, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | Business phone system |
+| Buyer | Small business teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual upfront seats; Billed at invitation; Seat removal at renewal |
+
+## What Quo charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter annual | $15 USD per user per month, billed annually at $180 | $180.00 fixed annual unit price |
+| Billable people | Every user added to the workspace requires a subscription | Quantity equals workspace users, including pending invitations |
+| Phone numbers | One number per user is included. Additional numbers are $5 per month | Extra numbers need their own monthly price, outside this example |
+| Invitations | An invitation triggers a prorated charge immediately, even before acceptance | Count pending invitations in the seat quantity |
+| Removals | A removed member's seat stays until renewal and is dropped then if still empty | Lower the quantity at the next annual renewal |
+
+## Design takeaways
+
+1. **Count invitations as seats.** Quo charges when an invitation is sent, not when it is accepted, and keeps billing until a pending invite is removed. Build the seat count from active members plus pending invitations. [Published terms](https://support.quo.com/core-concepts/administration/members).
+2. **Defer seat reductions to renewal.** A removed member frees a seat that remains paid through the current period and can be reassigned. Keep the annual quantity unchanged mid-term and apply the reduction when the subscription renews. [Published terms](https://support.quo.com/core-concepts/administration/members).
+
+## How Quo's pricing maps to Flexprice
+
+| Quo concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed annual price of $180.00 USD per unit |
+| Billing quantity | Users in the workspace, including pending invitations |
+| Paid term | Annual subscription with the base fee invoiced in advance |
+| Included usage and credits | Application-managed alongside the base subscription |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Quo Starter annual seats example",
+  "lookup_key": "quo_pricing_example",
+  "description": "the Starter annual base fee for one USD workspace with three users and an unchanged roster for the full year"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_quo_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Starter annual seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "180.00"
+}
+```
+
+Use the workspace's billing owner as the customer and create one subscription for the workspace. Start the paid term with three active users. Set the fixed-line quantity to three with a [line-item override](/docs/subscriptions/plan-price-overrides). Keep the roster unchanged for this full-year example.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_quo_example",
+  "plan_id": "plan_quo_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_quo_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_quo_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Three active users × $180.00 = **$540.00 upfront for the year** before taxes. The monthly-equivalent display gives the same result: $15.00 × 12 × 3 = $540.00. The three included phone numbers, one per user, add $0.00. A fourth number for a three-user workspace would be a separate $5 monthly charge outside this calculation.
+
+Verify that the opening invoice has a unit amount of $180.00, quantity 3, and a base-fee subtotal of $540.00 for the full annual term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- Starter shows $15 per user per month billed annually at $180, with one phone number per user and 1,000 free automation credits. [Quo pricing](https://www.quo.com/pricing).
+- All plans are billed per user based on the people added to the workspace. Each additional number is $5 per month. [Quo pricing guide](https://www.quo.com/blog/quo-pricing/).
+- Sending an invitation triggers an immediate prorated charge for the remainder of the period. A removed member's seat stays on the subscription until renewal. [Quo team member billing](https://support.quo.com/core-concepts/administration/members).
+
+Pricing checked on 2026-12-02.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
