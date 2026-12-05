@@ -1,0 +1,127 @@
+---
+title: "Can Flexprice Handle Wispr Flow's Pricing?"
+sidebarTitle: "Wispr Flow Pricing"
+description: "Model Wispr Flow personal Pro monthly pricing in Flexprice"
+---
+
+Wispr Flow Pro lists $15 per person per month for US card purchases on monthly billing. It includes unlimited dictation, so a paid month's base price stays fixed as the person dictates more. This guide models one personal desktop Pro subscription in Flexprice.
+
+<Frame caption="Wispr Flow plan comparison with Monthly selected from the official site, 2026-12-01. This guide models only personal Pro monthly.">
+  <img src="/images/pricing-teardowns/wisprflow/wisprflow-plan-comparison-2026-12-01.png" alt="Wispr Flow monthly comparison with Free, $15 personal Pro, Growth seat options and Enterprise, including full card bottoms" />
+</Frame>
+
+[View the official pricing page](https://wisprflow.ai/pricing).
+
+This example covers one personal desktop Pro subscription at the USD monthly list price after any trial.
+
+The worked bill excludes annual and weekly billing, team billing and seat changes, Growth and Enterprise, app-store purchases, regional prices, Student offers, trials, refunds, taxes, and product access enforcement.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | AI dictation and meeting software |
+| Buyer | Individual professionals |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly paid term; One personal subscriber; USD card list price |
+
+## What Wispr Flow charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Personal Pro monthly | $15 USD per user per month at the US card list price | One $15.00 monthly fixed line |
+| Dictation | Pro includes unlimited dictation | Dictation volume leaves this base fee unchanged |
+| Annual alternative | $144 per year, shown as $12 per month equivalent | A separate annual offer outside this monthly example |
+| Billing channel | Personal desktop, team and app-store subscriptions have separate management routes | Use the personal desktop payer as the customer |
+| Cancellation | A scheduled personal Pro cancellation keeps access until the paid period ends | The paid monthly term is the boundary for this base-fee example |
+
+## Design takeaways
+
+1. **Keep channel and currency in the offer identity.** Wispr documents fixed regional prices and separate app-store purchase flows. Keep this USD desktop price identifiable so a mobile or regional subscriber can receive the appropriate catalogue price. [Published terms](https://docs.wisprflow.ai/articles/9559327591-flow-plans-and-what-s-included).
+2. **Use a fixed line for the unlimited dictation offer.** Pro includes unlimited dictation. Keep word counts in product analytics and use the paid subscription to determine access, with the $15 base fee independent of dictation volume. [Published terms](https://wisprflow.ai/pricing).
+
+## How Wispr Flow's pricing maps to Flexprice
+
+| Wispr Flow concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $15.00 USD per unit |
+| Billing quantity | One personal subscription |
+| Paid term | Monthly subscription with the initial base fee in advance |
+| Product access and allowances | Application-managed alongside the base subscription |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Wispr Flow personal Pro monthly example",
+  "lookup_key": "wisprflow_pricing_example",
+  "description": "one personal desktop Pro subscription at the USD monthly list price after any trial"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_wisprflow_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "personal Pro monthly",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "15.00"
+}
+```
+
+Use one personal desktop subscriber as the customer and start the monthly paid term after any trial. The fixed-line quantity is one. Keep personal billing separate from an organization's team subscription.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_wisprflow_example",
+  "plan_id": "plan_wisprflow_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_wisprflow_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+One personal Pro subscriber × $15.00 = **$15.00 for one paid month** before taxes. For illustration, dictating 20,000 words or 80,000 words leaves this base line at $15.00 because Pro includes unlimited dictation. Those synthetic activity totals do not generate additional invoice lines.
+
+Verify that the opening invoice has a unit amount of $15.00, quantity 1, and a base-fee subtotal of $15.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- Monthly Pro is $15 per person with unlimited dictation and Notetaker history. [Wispr Flow pricing](https://wisprflow.ai/pricing).
+- US card list prices are $15 per user monthly or $144 annually. Prices differ by region and purchase channel. [Wispr Flow plan definitions](https://docs.wisprflow.ai/articles/9559327591-flow-plans-and-what-s-included).
+- Personal desktop subscriptions use their own billing management and keep paid access through the paid period after cancellation. [Wispr Flow billing and cancellation guide](https://docs.wisprflow.ai/articles/4152811715-manage-your-billing-invoices-company-details-payment-method-and-cancellation).
+
+Pricing checked on 2026-12-01.
+
+## Related guide
+
+[Create a plan](/docs/product-catalogue/plans/create)
