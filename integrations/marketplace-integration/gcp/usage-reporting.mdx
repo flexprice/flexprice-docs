@@ -13,7 +13,7 @@ Flexprice reports usage against your product's single usage metric via the Servi
 
 ## What Flexprice Meters to GCP
 
-The amount reported to GCP is the same billable amount that appears on that subscription's Flexprice invoice for the same period. It is computed with the same rules, so GCP bills what Flexprice bills.
+The amount reported to GCP is the subscription's usage charges for the period.
 
 That means the reported amount already accounts for:
 
@@ -34,6 +34,8 @@ Reporting recovers from transient failures on its own.
 - **Reports are safe to retry.** Each report carries a fixed operation ID, so a retry is an identical request and GCP de-duplicates it rather than billing twice.
 - **Unaccepted reports are retried.** Service Control's API can return a `200 OK` and still reject a report; Flexprice checks for this and leaves rejected reports unreported so they are retried on the next run. No action is needed from you.
 - **A rejected buyer resolves itself.** If GCP reports the entitlement is not active, reporting keeps retrying and succeeds once the buyer's entitlement is active again.
+
+See [Tracking reported usage](/integrations/marketplace-integration/overview#tracking-reported-usage) to check each report's status.
 
 ## Handling Marketplace Lifecycle Events
 
@@ -66,6 +68,7 @@ See [When the Marketplace Agreement Ends](/integrations/marketplace-integration/
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | No usage in GCP at all | Agreement never registered | Confirm registration succeeded, see [Agreement Registration](/integrations/marketplace-integration/gcp/agreement-registration) |
+| No usage in GCP for one buyer | Subscription is not in USD | Move the buyer to a USD-denominated plan |
 | Usage appears late | Expected: reporting is scheduled, not real time | None |
 | GCP bills the wrong amount | Metric not priced at `$0.01` per unit | Correct the metric price on your GCP product |
 | Reports rejected with a permission error naming your service | The service name in your plan mapping does not match a real, provisioned Service Control managed service | Confirm the product's pricing has been approved and the managed service is live |

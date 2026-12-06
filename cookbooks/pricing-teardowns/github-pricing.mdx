@@ -1,0 +1,134 @@
+---
+title: "Can Flexprice Handle GitHub's Pricing?"
+sidebarTitle: "GitHub Pricing"
+description: "Model GitHub Team monthly organization seats pricing in Flexprice"
+---
+
+GitHub Team lists $4 per user per month. The billable roster includes organization owners and members, plus outside collaborators on private repositories. Flexprice can model the starting monthly seat purchase with a fixed unit price and an organization-level quantity.
+
+<Frame caption="GitHub complete Free, Team and Enterprise pricing cards from the official site, 2026-12-01. This guide models only Team monthly organization seats.">
+  <img src="/images/pricing-teardowns/github/github-plan-comparison-2026-12-01.png" alt="GitHub Free, Team and Enterprise full pricing cards showing Team at $4 USD per user per month" />
+</Frame>
+
+[View the official pricing page](https://github.com/pricing).
+
+This example covers the initial full monthly Team base-fee purchase for one USD organization with a stable roster and no pending invitations.
+
+The worked bill excludes annual billing, mid-cycle changes and proration, pending-invitation billing, Enterprise, Copilot, Actions and other compute, Codespaces, Packages, security add-ons, Marketplace purchases, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | Software development collaboration |
+| Buyer | Software engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly organization subscription; Unique billable accounts; Initial purchase |
+
+## What GitHub charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Team base fee | $4 USD per user per month | $4.00 fixed monthly unit price |
+| Billable people | Organization members including owners, and outside collaborators on private repositories, consume seats | Construct the eligible organization roster before setting quantity |
+| Deduplication | An outside collaborator counts once even with access to several private repositories | Deduplicate account IDs across repositories and membership lists |
+| Free billing role | Billing managers do not consume a license | Exclude a billing-only account from this example's quantity |
+| Purchase timing | An organization chooses monthly or yearly billing. Plan upgrades are charged immediately | Create the active monthly subscription when the paid purchase begins |
+
+## Design takeaways
+
+1. **Deduplicate people across private repositories.** One outside collaborator can have access to several private repositories while consuming one Team seat. Build an eligible account set before setting the subscription quantity, preserving one billable identity across those access records. [Published terms](https://docs.github.com/en/billing/managing-the-plan-for-your-github-account/about-per-user-pricing).
+2. **Keep each organization's subscription identifiable.** GitHub bills each account separately. Use one Team subscription per organization even when the same payer funds several organizations, so each organization retains its own seat quantity and billing boundary. [Published terms](https://docs.github.com/en/billing/get-started/how-billing-works).
+
+## How GitHub's pricing maps to Flexprice
+
+| GitHub concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $4.00 USD per unit |
+| Billing quantity | Billable accounts in the organization |
+| Paid term | Monthly subscription with the initial base fee in advance |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "GitHub Team monthly organization seats example",
+  "lookup_key": "github_pricing_example",
+  "description": "the initial full monthly Team base-fee purchase for one USD organization with a stable roster and no pending invitations"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_github_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Team monthly organization seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "4.00"
+}
+```
+
+Use the organization's payer as the customer and create a subscription for this organization. Assume one owner, two other members and one outside collaborator with access to two private repositories. Deduplicate those access records into four billable accounts. A separate billing-only manager adds zero seats. There are no pending invitations. Set the fixed-line quantity to four with a [line-item override](/docs/subscriptions/plan-price-overrides).
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_github_example",
+  "plan_id": "plan_github_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_github_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_github_example",
+      "quantity": "4"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+One owner + two other organization members + one private-repository outside collaborator = **four billable accounts**. Four × $4.00 = **$16.00 for the initial full month** before taxes. The collaborator's second repository and the separate billing-only manager each add $0.00. With five eligible accounts for a full month, the base purchase would be $20.00.
+
+Verify that the opening invoice has a unit amount of $4.00, quantity 4, and a base-fee subtotal of $16.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- GitHub Team is $4 USD per user per month for software collaboration. [GitHub pricing](https://github.com/pricing).
+- Owners, members and private-repository outside collaborators consume Team seats. An outside collaborator is counted once across multiple repositories. Billing managers are excluded. [GitHub Team license consumption rules](https://docs.github.com/en/billing/managing-the-plan-for-your-github-account/about-per-user-pricing).
+- Organizations can choose monthly or yearly Team billing at checkout. [GitHub plan upgrade guide](https://docs.github.com/en/billing/managing-the-plan-for-your-github-account/upgrading-your-accounts-plan).
+- Upgrades are charged and take effect immediately. Downgrades and cancellation apply at the end of the paid cycle. [GitHub plan-change billing rules](https://docs.github.com/en/billing/concepts/impact-of-plan-changes).
+- Each organization has its own bill and monthly paid-plan billing date, separate from metered-product usage. [GitHub billing overview](https://docs.github.com/en/billing/get-started/how-billing-works).
+
+Pricing checked on 2026-12-01.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)

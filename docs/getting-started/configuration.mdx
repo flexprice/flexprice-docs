@@ -97,6 +97,23 @@ Environment variables are the recommended way to configure Flexprice. All enviro
 | `FLEXPRICE_DYNAMODB_REGION` | AWS region for DynamoDB | `us-east-1` | Only if DynamoDB is enabled |
 | `FLEXPRICE_DYNAMODB_EVENT_TABLE_NAME` | DynamoDB table name for events | `events` | Only if DynamoDB is enabled |
 
+### Marketplace AWS Credentials
+
+For self-hosted Flexprice, these settings select the AWS identity that Flexprice uses to assume roles for AWS Marketplace and GCP Marketplace. Set them on both the API and Temporal worker.
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `FLEXPRICE_MARKETPLACE_AWS_REGION` | AWS region for the Marketplace credentials | - | For AWS or GCP Marketplace |
+| `FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE` | `static` uses the configured keys. `ambient` uses the AWS SDK's default credential chain, which supports ECS task roles, EKS IRSA or Pod Identity, and EC2 instance profiles. | `static` | No |
+| `FLEXPRICE_MARKETPLACE_AWS_ACCESS_KEY_ID` | AWS access key ID | - | With `static` |
+| `FLEXPRICE_MARKETPLACE_AWS_SECRET_ACCESS_KEY` | AWS secret access key | - | With `static` |
+| `FLEXPRICE_MARKETPLACE_AWS_SESSION_TOKEN` | Session token for temporary static credentials | - | With temporary static credentials |
+
+To use a workload role instead of static keys, set `FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE=ambient`. Grant the workload role `sts:AssumeRole` on the target role, and configure the target role to trust the workload role.
+
+* For AWS Marketplace, the target is the role configured on the connection. Its trust policy still requires the connection's external ID.
+* For GCP Marketplace, the target is the shared AWS metering role configured under `marketplace.gcp`. The connection still needs its workload identity credentials JSON.
+
 ### Webhook Configuration
 
 | Variable | Description | Default | Required |
