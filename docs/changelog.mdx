@@ -4,6 +4,79 @@ description: "What we’ve been shipping at Flexprice lately"
 mode: "center"
 ---
 
+<Update label="December 7th 2026">
+  {/* changelog-coverage: {"version":1,"complete":true,"backend":{"from":"3a9fff4a9568600ee7a884b68373d2ec1d231aa1","to":"912484939e652cc881373509b23933ead324992e"},"frontend":{"from":"839b287642a1dd5d83c081eab7644e61c3912d15","to":"5f1b021a586eeed54ce0ffeb5a68ffe741fc1711"}} */}
+
+  ## Push finalized invoices manually
+
+  For supported integrations, leave **Push invoices** on and turn **Sync automatically** off to push finalized invoices from the invoice page instead of syncing them automatically. Automatic sync is on by default. The switch is not available for Razorpay or Paddle.
+
+  <br />
+
+  <Card icon="book-open" horizontal={true} href="/integrations/zohobooks/invoice-sync" title="Zoho Books invoice sync - Documentation" />
+
+  <br />
+
+  ## Manage Zoho Books invoice settings in the console
+
+  On an existing Zoho Books connection, open **Configure** > **Sync** to manage invoice approval and custom field mappings without updating the connection through the API. Map service period dates, invoice or customer metadata, or fixed values. **Submit invoices for approval** and **Push credit notes** cannot both be enabled on the same connection.
+
+  <br />
+
+  <Card icon="book-open" horizontal={true} href="/integrations/zohobooks/invoice-sync#invoice-sync-settings" title="Zoho Books invoice settings - Documentation" />
+
+  <br />
+
+  ## Set a grace period when pausing contracts
+
+  A contract that stays paused past its grace period is automatically canceled. Set a grace period that ends by the current period end, or use the environment default, which Flexprice caps at period end. If neither is set, cancellation is scheduled for the current period end. Resuming in time removes the scheduled cancellation.
+
+  * **Billing**: Pause and resume no longer raise an invoice immediately. The period invoice bills usage only for active time and closes at period end or cancellation.
+  * **Proration**: With **Create prorations**, eligible arrear fixed charges exclude paused time, and eligible advance charges are credited to the prepaid wallet at period close. Charges billed less often than the subscription may only be partially prorated.
+
+  <br />
+
+  <Card icon="book-open" horizontal={true} href="/docs/subscriptions/workflows/pause-and-resume" title="Pause and resume - Documentation" />
+
+  <br />
+
+  ## Use browser agents in the console with WebMCP
+
+  In a browser that supports WebMCP, the signed-in console offers tools to look up customers, contracts, and invoices, browse catalog records, and navigate the console. Tools respect the signed-in user's access and do not write records.
+
+  <br />
+
+  **Other changes**
+
+  <AccordionGroup>
+    <Accordion title="Improvements">
+      * For self-hosted AWS and GCP Marketplace integrations, set `FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE=ambient` to use a workload IAM role instead of static AWS keys. See [Marketplace AWS credentials](/docs/getting-started/configuration#marketplace-aws-credentials).
+      * When Redis deduplication is enabled, self-hosted deployments can set separate deduplication TTLs for single-event and bulk meter usage. Both default to 24 hours. See [Meter usage deduplication](/docs/getting-started/configuration#meter-usage-deduplication).
+      * On a credit note's detail page, see its Zoho Books sync status and retry an eligible unsynced credit note. Its invoice must already be synced, and any refunds must have finished.
+      * Cmd-click or Ctrl-click a contract record to open it in a new tab without leaving the current page or changing environments.
+    </Accordion>
+
+    <Accordion title="Fixes">
+      * Cost analytics uses the subscription currency when available. If a used cost-sheet meter lacks a price in that currency, the dashboard and customer portal show cost and margin as unavailable rather than zero.
+      * The customer portal shows **Unavailable** when usage was not reported, without hiding a known allowance. Invoice issue dates display the UTC calendar day.
+      * Recurring credit grants set to start on the contract's upcoming renewal day start at renewal, even when that day is already today in the viewer's time zone.
+      * Flexprice's own billing checkout shows the selected plan and the amount in the payment's currency. After checkout, it waits for the paid receipt to appear instead of treating a zero-value trial invoice as the receipt.
+      * The real-time prepaid wallet balance factors eligible percentage coupons into pending usage. Fixed-amount coupons still apply at invoicing.
+    </Accordion>
+
+    <Accordion title="Security">
+      * Flexprice verifies new Moyasar webhooks when Moyasar sends a verification code with a matching secret. Confirm the webhook is verified before sending payment links or setting up autopay. See [Verify the webhook](/integrations/moyasar/connection-setup#verify-the-webhook).
+    </Accordion>
+
+    <Accordion title="API">
+      * `POST /v1/invoices/search` accepts up to 100 invoices per page with line items, up from 50. Use `skip_line_items: true` to request up to 1,000.
+      * `POST /v1/invoices` requires `billing_reason` for `SUBSCRIPTION` invoices. It remains optional for `ONE_OFF` and `CREDIT` invoices.
+      * Set `auto_process: false` in `invoice_config` to stop scheduling new workflows that compute period-end invoice drafts. `auto_finalize` separately controls automatic finalization. See [Invoice configuration](/docs/settings/settings#invoice-configuration).
+      * Usage analytics and usage analytics CSV exports can include unmerged duplicate rows in `event_count`. For `COUNT` meters, `total_usage` still counts distinct event IDs. See [Testing a metered feature](/docs/core-concepts/features#testing-a-metered-feature-before-go-live).
+    </Accordion>
+  </AccordionGroup>
+</Update>
+
 <Update label="November 30th 2026">
   {/* changelog-coverage: {"version":1,"complete":true,"backend":{"from":"0e6df1f4a7386b449c6315a5e26a67af819b1dc9","to":"3a9fff4a9568600ee7a884b68373d2ec1d231aa1"},"frontend":{"from":"cf44ca29a08f10531204e0b2d08666d17daf3905","to":"839b287642a1dd5d83c081eab7644e61c3912d15"}} */}
 
