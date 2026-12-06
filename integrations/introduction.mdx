@@ -5,6 +5,29 @@ description: 'Find all Flexprice integrations with third-party tools: payment pr
 
 Flexprice connects to the tools you already use to collect payments, keep your books, sync your CRM, and sell through cloud marketplaces. Each integration is built and maintained by Flexprice. Pick a category below to see what each connection syncs and how to set it up.
 
+## Choose when invoices sync
+
+For providers that honor this option, invoices sync automatically by default when outbound invoice sync is enabled. To skip automatic invoice dispatch while keeping invoice push enabled, set `sync_config.invoice.outbound_options.sync_automatically` to `false` in the `sync_config` field when creating a connection or in a `PUT /v1/connections/{id}` request:
+
+```json
+{
+  "sync_config": {
+    "invoice": {
+      "outbound": true,
+      "outbound_options": {
+        "sync_automatically": false
+      }
+    }
+  }
+}
+```
+
+In the dashboard, enable **Push invoices** to display **Sync automatically** for supported providers. Turn it off to skip automatic invoice dispatch; an omitted value or `true` keeps automatic sync on. The dashboard control is unavailable for Razorpay and Paddle. API behavior differs: Razorpay's automatic invoice dispatch ignores this option; Paddle's automatic invoice dispatch honors it, but Paddle can still sync pending invoices after checkout activates a subscription. When updating a connection, include any other `sync_config` settings you want to keep; the supplied configuration replaces the existing one.
+
+For Stripe payment links that use Stripe's hosted invoice page, manually push the finalized invoice first and wait for its hosted URL before creating the link.
+
+For Moyasar, a non-checkout one-off invoice request with `force_sync_invoice: true` still attempts an immediate sync when outbound invoice sync is enabled, even if automatic dispatch is off. If the invoice has an amount due and the customer has an active default Moyasar payment method, Flexprice also attempts to charge it. The invoice request can still succeed if the sync or charge fails.
+
 ## Payments & Invoicing integrations
 
 <CardGroup cols={2}>
