@@ -1,0 +1,127 @@
+---
+title: "Can Flexprice Handle Squarespace's Pricing?"
+sidebarTitle: "Squarespace Pricing"
+description: "Model Squarespace Basic monthly website plan pricing in Flexprice"
+---
+
+Squarespace Basic costs $25 per month on monthly billing. Each website needs its own plan, and a cancelled plan stays active through the period that was already paid. Flexprice can model one site's monthly plan with a fixed price billed in advance.
+
+<Frame caption="Squarespace Basic, Core, Plus and Advanced cards with Pay monthly selected from the official site, 2026-12-02. This guide models only Basic monthly website plan.">
+  <img src="/images/pricing-teardowns/squarespace/squarespace-plan-comparison-2026-12-02.png" alt="Squarespace Basic, Core, Plus and Advanced pricing cards with Pay monthly selected and Basic at $25 per month" />
+</Frame>
+
+[View the official pricing page](https://www.squarespace.com/pricing).
+
+This example covers the Basic monthly plan fee for one USD website after the free trial.
+
+The worked bill excludes annual billing and its free domain, Core, Plus and Advanced, the free trial, first-payment discounts, commerce transaction fees, payment processing fees, domains, email, taxes, and plan changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Website builder |
+| Buyer | Small businesses and individuals |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly advance plan fee; One plan per site; Separate sales fee rates |
+
+## What Squarespace charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic monthly | $25 USD per month with Pay monthly selected | One $25.00 fixed monthly price |
+| Billing boundary | Each site needs its own plan and billing cycle | One subscription per website |
+| Paid period | Cancelled plans continue through the period already paid for | `invoice_cadence: "ADVANCE"` |
+| Discounts | Discounts apply to the first annual payment and renewals are charged at full price | Annual promotions stay outside this monthly example |
+| Sales fees | Commerce transaction and payment processing fees apply to sales | Separate usage-based charges outside this base-fee setup |
+
+## Design takeaways
+
+1. **Use the website as the subscription boundary.** Squarespace bills each site separately and plans cannot move between sites. Create one subscription per website, even when one account owner pays for several sites. [Published terms](https://support.squarespace.com/hc/en-us/articles/206536797-Choose-the-right-Squarespace-plan).
+2. **Bill the plan fee before the period it covers.** A cancelled plan remains active through the period already paid for, which places the charge at the start of each period. An advance cadence reproduces that boundary. [Published terms](https://www.squarespace.com/pricing).
+
+## How Squarespace's pricing maps to Flexprice
+
+| Squarespace concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $25.00 USD per unit |
+| Billing quantity | One subscription for the website |
+| Paid term | Monthly subscription with the base fee invoiced in advance |
+| Sales and processing fees | Separate usage-based charges outside this example |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Squarespace Basic monthly website plan example",
+  "lookup_key": "squarespace_pricing_example",
+  "description": "the Basic monthly plan fee for one USD website after the free trial"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_squarespace_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Basic monthly website plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "25.00"
+}
+```
+
+Use the site owner's billing account as the customer and create one subscription for this website. The fixed-line quantity is one. Start the monthly paid term when the trial converts.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+Creating an active advance-billed subscription can raise its opening invoice immediately. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_squarespace_example",
+  "plan_id": "plan_squarespace_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_squarespace_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+One Basic website × $25.00 = **$25.00 for the upcoming month** before taxes and sales fees. A second website on Basic needs its own subscription and adds another $25.00 on its own bill. A $100.00 online store sale on Basic carries a 2% transaction fee of $2.00, which is billed outside this plan fee.
+
+Verify that the opening invoice has a unit amount of $25.00, quantity 1, and a base-fee subtotal of $25.00 for the full monthly term. Compare the invoice's service dates with the intended paid term before collecting payment.
+
+
+## Pricing sources
+
+- With Pay monthly selected, Basic is $25 per month with 2 contributors and a 2% online store transaction fee. Cancelled plans continue through the period already paid for. [Squarespace pricing](https://www.squarespace.com/pricing).
+- Each site needs its own plan and billing cycle. Every website plan is available monthly or annually, and discounts apply only to the first payment. [Squarespace plan selection guide](https://support.squarespace.com/hc/en-us/articles/206536797-Choose-the-right-Squarespace-plan).
+- Subscriptions renew automatically. Switching to monthly takes effect at the end of the current cycle. [Squarespace billing plan and cycle guide](https://support.squarespace.com/hc/en-us/articles/205826008-Change-your-site-s-billing-plan-and-cycle).
+
+Pricing checked on 2026-12-02.
+
+## Related guide
+
+[Create a plan](/docs/product-catalogue/plans/create)
