@@ -1,0 +1,137 @@
+---
+title: "Can Flexprice Handle Expensify's Pricing?"
+sidebarTitle: "Expensify Pricing"
+description: "Model Expensify's Collect Pay-per-use member fees in Flexprice"
+---
+
+Expensify Collect Pay-per-use charges $5 per unique workspace member each month, including inactive members. This guide models one workspace with four unchanged members using a fixed per-member quantity billed in arrears in Flexprice.
+
+<Frame caption="Expensify USD plan comparison from the official site, 2026-12-04. This guide models only Collect Pay-per-use member fees.">
+  <img src="/images/pricing-teardowns/expensify/expensify-plan-comparison-2026-12-04.png" alt="Expensify Submit, Collect at $5 per member per month and Control pricing cards with USD selected" />
+</Frame>
+
+[View the official pricing page](https://www.expensify.com/pricing).
+
+This example covers USD Collect Pay-per-use fees for one workspace whose organization's first workspace was created on or after April 1, 2025, with four unique members present throughout a full billing month.
+
+The worked bill excludes legacy Collect pricing, Control, multi-workspace consolidation, member additions or removals, trials, card-related credits, transaction and travel fees, taxes, and currency changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription, Per-seat |
+| Industry | Expense management |
+| Buyer | Small-business finance teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly arrears, Unique members including inactive members |
+
+## What Expensify charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Collect Pay-per-use | $5 USD per unique member per month with no annual commitment | Fixed monthly USD price of $5.00 with a known member quantity |
+| Counting rule | Every workspace member counts, including a member with no billable activity | Derive quantity from the roster and deduplicate by member ID |
+| Eligibility | Current Collect pricing requires the organization's first workspace to have been created on or after April 1, 2025 | Preserve the organization's eligibility cohort before choosing the price |
+| Invoice timing | Expensify bills monthly in arrears for the preceding month | Invoice the four-member fee after the period ends |
+| Payer | The workspace owner pays and can own several workspaces whose fees appear together | Use the owner as the customer. This example contains one workspace |
+
+## Design takeaways
+
+1. **Count membership independently of activity.** The current Collect rate counts inactive members. Use the roster as the quantity source so a member who submits no expenses still contributes one unit. [Published terms](https://help.expensify.com/articles/new-expensify/billing-and-subscriptions/Learn-About-Billing-Terms-and-Definitions).
+2. **Keep the eligibility cohort.** Legacy Collect uses a different active-member rate. Persist the organization's first-workspace cohort so a plan name alone cannot select the wrong counting rule or price. [Published terms](https://help.expensify.com/articles/new-expensify/billing-and-subscriptions/explore-plans-subscriptions-and-pricing/Understand-Expensify-Pricing).
+
+## How Expensify's pricing maps to Flexprice
+
+| Expensify concept | Flexprice configuration |
+| --- | --- |
+| Base fee | Fixed monthly price of $5.00 USD per unit |
+| Billing quantity | Unique workspace members including inactive members |
+| Paid term | Monthly subscription with the base fee invoiced at the end of each cycle |
+| Period boundaries | Calendar-month cycle for the worked full-month bill |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Expensify Collect Pay-per-use member fees example",
+  "lookup_key": "expensify_pricing_example",
+  "description": "USD Collect Pay-per-use fees for one workspace whose organization's first workspace was created on or after April 1, 2025, with four unique members present throughout a full billing month"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_expensify_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Collect Pay-per-use member fees",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ARREAR",
+  "amount": "5.00",
+  "start_date": "2026-12-01T00:00:00Z"
+}
+```
+
+Create the customer for the workspace owner. Confirm the organization qualifies for current Collect pricing. Deduplicate the workspace roster by member ID and count all four members, including an inactive member. This example holds the roster unchanged for the full period, so a fixed quantity of four represents the bill exactly. Use a [line-item override](/docs/subscriptions/plan-price-overrides) for that quantity. A changing roster needs a period-specific membership ledger and reconciliation before invoicing.
+
+This illustrative full-month bill uses a [customer timezone](/docs/customers/timezone-aware-billing) of `UTC`. Set that timezone when creating the test customer, before creating the subscription. Both the price and subscription specify `start_date: "2026-12-01T00:00:00Z"`, so the first service period runs from December 1, 2026 at 00:00 UTC through January 1, 2027 at 00:00 UTC, exclusive. For another month or customer timezone, replace both start timestamps with the same month's opening local midnight expressed in RFC 3339.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. `include_price_ids` selects the intended base charge, and `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). The subscription's `billing_period` and `billing_period_count` match the price. Use the explicit `start_date` below to include the whole calendar month even when submitting the request later in that month. Confirm the returned period boundaries match the intended service dates.
+
+With `invoice_cadence: "ARREAR"`, the base fee is invoiced when each monthly cycle ends, so the subscription's start raises no base-fee charge. To prepare the configuration ahead of billing, [create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date).
+
+```json
+{
+  "customer_id": "cust_expensify_example",
+  "plan_id": "plan_expensify_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_expensify_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_expensify_example",
+      "quantity": "4"
+    }
+  ],
+  "start_date": "2026-12-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Four unique members, three active and one inactive, produce **4 × $5.00 = $20.00** after the month ends. Counting only the three active members would omit one $5.00 member fee. The subscription's opening has no advance base charge.
+
+After the first cycle ends and the period-end draft computes, verify that the invoice has a unit amount of $5.00, quantity 4, and a base-fee subtotal of $20.00. Compare the invoice's service dates with the monthly cycle before collecting payment. Keep [automatic processing](/docs/settings/settings#automatic-processing) enabled so Flexprice computes the period-end draft.
+
+## Pricing sources
+
+- The USD pricing card shows Collect at $5 per member monthly for small-business expense management. [Expensify pricing](https://www.expensify.com/pricing).
+- Current Collect Pay-per-use charges $5 per unique member monthly and applies only when the first organizational workspace was created on or after April 1, 2025. [Expensify pricing details](https://help.expensify.com/articles/new-expensify/billing-and-subscriptions/explore-plans-subscriptions-and-pricing/Understand-Expensify-Pricing).
+- Monthly arrears billing covers the prior month. Unique members include every workspace member even without billable activity. [Expensify billing terms](https://help.expensify.com/articles/new-expensify/billing-and-subscriptions/Learn-About-Billing-Terms-and-Definitions).
+- The workspace owner is the payer and can be billed for multiple owned workspaces together. [Expensify billing and subscriptions](https://help.expensify.com/articles/new-expensify/billing-and-subscriptions/Learn-How-Billing-and-Subscriptions-Work).
+
+Pricing checked on 2026-12-04.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
