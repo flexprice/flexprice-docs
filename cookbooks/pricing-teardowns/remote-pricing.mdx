@@ -1,0 +1,135 @@
+---
+title: "Can Flexprice Handle Remote's Pricing?"
+sidebarTitle: "Remote Pricing"
+description: "Model Remote's Contractor Management Plus in Flexprice"
+---
+
+Remote Contractor Management Plus charges a fixed $99 per enrolled contractor per month, including months without contractor activity.
+
+<Frame caption="Remote contractor plan comparison from the official site, 2026-12-07. This guide models only Contractor Management Plus.">
+  <img src="/images/pricing-teardowns/remote/remote-plan-comparison-2026-12-07.png" alt="Remote Contractor Management, Contractor Management Plus, and Contractor of Record plan comparison" />
+</Frame>
+
+[View the official pricing page](https://remote.com/pricing).
+
+This example covers the public USD Contractor Management Plus rate for three contractors enrolled for an entire calendar month.
+
+The worked bill excludes contractor compensation, taxes, mid-month onboarding and upgrades, Contractor Management, and Contractor of Record.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription, Per-seat |
+| Industry | Global workforce management |
+| Buyer | HR teams, Contractor operations teams |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Fixed monthly fee per enrolled contractor, Billed in advance |
+
+## What Remote charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Contractor Management Plus | $99 per enrolled contractor per month | One recurring price with a contractor quantity |
+| Platform fee | Remote Platform included with no base fee | No separate platform line |
+| Invoice timing | First business day of the month for the upcoming month. Mid-month onboarding or upgrades can add a partial-month charge. | Monthly advance cadence for the full-month example |
+
+## Design takeaways
+
+1. **Track enrollment separately from activity.** The Plus fee still applies without work activity. Keep enrollment as the billable quantity so an idle contractor remains covered. [Published terms](https://support.remote.com/contractor/contractor-management/when-will-i-be-charged-for-the-contractor-subscription-fees).
+2. **Use different prices for different billing rules.** Standard Contractor Management invoices qualifying activity after the month ends. Give Plus its own price so its advance cadence stays independent. [Published terms](https://support.remote.com/contractor/contractor-management/when-will-i-be-charged-for-the-contractor-subscription-fees).
+
+## How Remote's pricing maps to Flexprice
+
+| Remote concept | Flexprice configuration |
+| --- | --- |
+| Remote enrolled contractor | Fixed monthly price of $99.00 USD per enrolled contractor |
+| Invoice timing | Monthly charges billed in advance |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Remote Contractor Management Plus example",
+  "lookup_key": "remote_pricing_example",
+  "description": "the public USD Contractor Management Plus rate for three contractors enrolled for an entire calendar month"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Remote enrolled contractor**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_remote_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Remote enrolled contractor",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "99.00",
+  "start_date": "2027-02-01T00:00:00Z"
+}
+```
+
+Use one subscription per paying organization and set the price quantity to the number of enrolled Plus contractors.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+Set the test customer's [billing timezone](/docs/customers/timezone-aware-billing) to `UTC`. The price and subscription use February 1, 2027 at 00:00 UTC through March 1, 2027 at 00:00 UTC, exclusive, as the first service month. To run this for a different month, use the same opening local midnight in RFC 3339 for the start date of each price and the subscription. The Flexprice calendar cycle uses the first calendar day. This example compares the service month and subtotal. Matching Remote’s first-business-day collection schedule requires separate business-calendar scheduling.
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before enabling billing.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match each price. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Use the same first-of-month timestamp on both the subscription and the prices. Confirm the returned service dates before inspecting the invoice.
+
+[Create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare this configuration without starting billing.
+
+```json
+{
+  "customer_id": "cust_remote_example",
+  "plan_id": "plan_remote_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_remote_unit_example"
+  ],
+  "collection_method": "send_invoice",
+  "start_date": "2027-02-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_remote_unit_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Inspect its service dates and the price quantity before collecting payment.
+
+## Worked bill
+
+Three contractors are enrolled in Contractor Management Plus for the whole of February. The monthly management fee is 3 × $99.00 = **$297.00 USD**, even if one contractor has no activity. Remote bills for the month in advance on the first business day.
+
+Verify that the opening invoice has the full monthly charge of $297.00 before any excluded items.
+
+## Pricing sources
+
+- Shows the contractor offers, list prices, and included platform. [Remote pricing](https://remote.com/pricing).
+- Confirms the fixed $99 monthly fee, billing in advance, and mid-month proration. [Remote contractor subscription billing guide](https://support.remote.com/contractor/contractor-management/when-will-i-be-charged-for-the-contractor-subscription-fees).
+
+Pricing checked on 2026-12-07.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)

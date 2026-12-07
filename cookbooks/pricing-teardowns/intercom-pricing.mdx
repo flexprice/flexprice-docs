@@ -1,0 +1,133 @@
+---
+title: "Can Flexprice Handle Intercom's Pricing?"
+sidebarTitle: "Intercom Pricing"
+description: "Model Intercom's Advanced Full seats on monthly billing in Flexprice"
+---
+
+Intercom bills Advanced Full seats at $99 per seat on monthly billing. The same invoice can also include usage from the previous month. This example models the seat subtotal.
+
+<Frame caption="Intercom monthly plan comparison from the official site, 2026-12-07. This guide models only Advanced Full seats on monthly billing.">
+  <img src="/images/pricing-teardowns/intercom/intercom-plan-comparison-2026-12-07.png" alt="Intercom monthly Essential, Advanced, and Expert cards showing seat prices and the separate Fin outcome rate" />
+</Frame>
+
+[View the official pricing page](https://www.intercom.com/pricing).
+
+This example covers the Full-seat portion of a USD non-contract monthly Advanced subscription with three assigned Full seats throughout the month.
+
+The worked bill excludes Fin AI outcomes, other metered charges, taxes, add-ons, trials, discounts, and mid-cycle seat changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid, Per-seat, Usage-based |
+| Industry | Customer support software |
+| Buyer | Customer support operations teams |
+| Sales motion | Hybrid |
+| Billing mechanics | Full seats billed in advance, Additional usage billed in arrears |
+
+## What Intercom charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Advanced Full seats | $99 per assigned Full seat per month at the monthly rate | Use a recurring fixed price with a paid-seat quantity |
+| Pending invitations | The seat is counted as used once a teammate accepts the invitation | Maintain the billable Full-seat roster in the application |
+| Invoice timing | Seats cover the upcoming month. Usage charges cover the previous month. | The seat example uses an advance price. A usage charge would use its own arrears price. |
+
+## Design takeaways
+
+1. **Report service dates for each charge.** A monthly invoice can include seats for the next month and usage from the last month. Keep separate price cadences so each line has its own service dates. [Published terms](https://www.intercom.com/help/en/articles/8367468-understand-how-billing-works-for-a-monthly-or-annual-subscription).
+2. **Count accepted Full seats.** Intercom’s seat guide distinguishes Full seats, Lite seats, and pending invitations. Keep seat type and invitation state in the roster used for billing. [Published terms](https://www.intercom.com/help/en/articles/8205716-seats).
+
+## How Intercom's pricing maps to Flexprice
+
+| Intercom concept | Flexprice configuration |
+| --- | --- |
+| Intercom assigned Full seat | Fixed monthly price of $99.00 USD per assigned Full seat |
+| Invoice timing | Monthly charges billed in advance |
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Intercom Advanced Full seats on monthly billing example",
+  "lookup_key": "intercom_pricing_example",
+  "description": "the Full-seat portion of a USD non-contract monthly Advanced subscription with three assigned Full seats throughout the month"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Intercom assigned Full seat**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_intercom_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Intercom assigned Full seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "99.00"
+}
+```
+
+Use the workspace as the customer and set the price quantity to its assigned Advanced Full seats.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+
+To inspect an invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before enabling billing.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match each price. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare this configuration without starting billing.
+
+```json
+{
+  "customer_id": "cust_intercom_example",
+  "plan_id": "plan_intercom_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_intercom_unit_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_intercom_unit_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Inspect its service dates and the price quantity before collecting payment.
+
+## Worked bill
+
+Three teammates with accepted Advanced Full seats cost 3 × $99.00 = **$297.00 USD** for the upcoming month. That is the seat subtotal. A real invoice can also contain prior-month usage and seat adjustments.
+
+Verify that the opening invoice has the full monthly charge of $297.00 before any excluded items.
+
+## Pricing sources
+
+- Shows Advanced at $99 per seat per month when monthly billing is selected, with Fin billed per outcome. [Intercom pricing](https://www.intercom.com/pricing).
+- Separates the upcoming monthly subscription from previous-month usage. [Intercom monthly and annual billing guide](https://www.intercom.com/help/en/articles/8367468-understand-how-billing-works-for-a-monthly-or-annual-subscription).
+- Confirms the $99 USD Advanced Full-seat price and explains when an assigned seat counts. [Intercom seat guide](https://www.intercom.com/help/en/articles/8205716-seats).
+
+Pricing checked on 2026-12-07.
+
+## Related guide
+
+[Plan price overrides](/docs/subscriptions/plan-price-overrides)
