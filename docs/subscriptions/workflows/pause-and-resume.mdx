@@ -11,7 +11,7 @@ Pausing a subscription suspends usage billing. By default, fixed charges still a
 
 ## Pausing a subscription
 
-You can pause an `active` subscription during its current billing period. Remove any scheduled cancellation first. For inherited or grouped-invoicing subscriptions, pause the parent subscription. If Stripe manages the subscription, pause it in Stripe.
+You can pause an `active` subscription during its current billing period. Remove any scheduled cancellation first. For inherited or grouped-invoicing subscriptions, pause the parent subscription.
 
 In the dashboard, subscriptions are called **contracts**. Actions that change a contract require write access to subscriptions.
 
@@ -34,7 +34,7 @@ In the dashboard, subscriptions are called **contracts**. Actions that change a 
         All fields are optional:
 
         - **Proration**: **None** (the default) or **Create prorations**. See [How a paused period is billed](#how-a-paused-period-is-billed).
-        - **Grace period (optional)**: the number of days the contract may stay paused before it is cancelled. Enter a value that fits within the time remaining in the current billing period, or leave it empty to use the configured default.
+        - **Grace period (optional)**: the number of days the contract may stay paused before it is cancelled. Enter a value that fits within the time remaining in the current billing period, or leave it empty to use the **Pause grace period** setting, or the end of the current billing period when that is not set.
         - **Reason (optional)**: why the contract is paused.
 
         <Frame>
@@ -67,13 +67,17 @@ In the dashboard, subscriptions are called **contracts**. Actions that change a 
   </Tab>
 </Tabs>
 
+Pausing a parent subscription also pauses its inherited children, and resuming or cancelling the parent does the same for them. Grouped-invoicing children are not paused: they keep billing their own charges on the parent's invoice.
+
 ## Automatic cancellation
 
-Every pause schedules a cancellation. If the subscription is still paused when the grace period ends, Flexprice cancels it and closes the billing period. Flexprice uses the first applicable option below to set the cancellation date.
+Every pause schedules a cancellation. If the subscription is still paused when the grace period ends, Flexprice cancels it and closes the billing period. Flexprice sets the cancellation date in this order:
 
-1. `pause_grace_period_days` on the pause request.
-2. `pause_grace_period_days` in the [subscription settings](/docs/settings/settings#subscription-configuration), capped at the current period end.
-3. The end of the current billing period.
+1. If the pause request sends `pause_grace_period_days`, that many days after the pause.
+2. Otherwise, if the [subscription settings](/docs/settings/settings#subscription-configuration) set `pause_grace_period_days`, that many days after the pause, or the current period end if that comes first.
+3. Otherwise, the end of the current billing period.
+
+For example, with the setting at 15 days, a subscription paused 6 days before its period end is cancelled at the period end, 6 days later.
 
 <Warning>
   A grace period sent on the pause request must end by the current period end. A longer one is refused with HTTP 400.
@@ -87,7 +91,7 @@ Every pause schedules a cancellation. If the subscription is still paused when t
 
 The same period invoice covers usage before the pause and after resumption. Flexprice bills the period when it closes. If you resume in time, that is the original period end. If the grace period expires or you cancel manually, Flexprice bills the period at cancellation.
 
-- **Usage** is billed only for the time the subscription was active.
+- **Usage** is billed only for the time the subscription was active. Usage of inherited children is billed the same way.
 - **Fixed charges** depend on each pause's `proration_behavior`:
 
 | Charge | `none` | `create_prorations` |
@@ -95,11 +99,11 @@ The same period invoice covers usage before the pause and after resumption. Flex
 | `ARREAR` fixed charges | The full period | The period minus the paused days |
 | `ADVANCE` fixed charges | No credit | The paused share is credited to the customer's prepaid wallet |
 
-Flexprice applies the `ADVANCE` wallet credit when the period closes, even if there is nothing to invoice. It covers the `create_prorations` pauses in that period together. Fixed charges billed less often than the subscription, such as quarterly charges on a monthly subscription, may only be partially prorated. Days paused with `none` are billed as usual. The subscription's own `proration_behavior` does not change.
+Flexprice applies the `ADVANCE` wallet credit when the period closes, even if there is nothing to invoice. It is worked out from the `ADVANCE` fixed charges billed for that period, as invoiced. Each pause is credited once, so voiding the period's invoice and billing the period again does not credit it a second time. Fixed charges billed less often than the subscription, such as quarterly charges on a monthly subscription, may only be partially prorated. Days paused with `none` are billed as usual. The subscription's own `proration_behavior` does not change.
 
 ## Resuming a subscription
 
-Resume before the grace period expires to restart usage billing and remove the scheduled cancellation. This restores the original billing period end date and keeps the same period invoice.
+Resume before the grace period expires to restart usage billing and remove the scheduled cancellation. This restores the original billing period end date and keeps the same period invoice. A subscription that has reached its end date cannot be resumed.
 
 <Tabs>
   <Tab title="Dashboard">
@@ -139,7 +143,9 @@ A subscription can be paused again after it is resumed. Each pause has its own p
 
 ## Cancelling a paused subscription
 
-To cancel a paused subscription manually, use `cancellation_type: immediate`. Flexprice closes the period at cancellation and bills usage for the time the subscription was active. Fixed charges still depend on proration. For a pause with `create_prorations`, Flexprice calculates the `ADVANCE` wallet credit using the shortened period when the subscription’s own proration setting is `none`, or the original period when it is `create_prorations`.
+To cancel a paused subscription manually, use `cancellation_type: immediate`. Flexprice closes the period at cancellation and bills usage for the time the subscription was active. Fixed charges still depend on proration. For a pause with `create_prorations`, Flexprice credits the paused share of the `ADVANCE` fixed charges up to the original period end, including the days after the cancellation, whatever the subscription's own proration setting.
+
+`end_of_period` and `scheduled_date` cancellations are refused while the subscription is paused. To keep the subscription, resume it, which removes the scheduled cancellation.
 
 ## Use case: a ten-day pause in January
 
