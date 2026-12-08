@@ -1,0 +1,134 @@
+---
+title: "Can Flexprice Handle Mintlify's Pricing?"
+sidebarTitle: "Mintlify Pricing"
+description: "Model Mintlify's Pro annual in Flexprice"
+---
+
+Mintlify Pro costs $450 a month on annual billing or $540 a month on monthly billing, with unlimited editors and 10,000 AI credits a month. Mintlify's terms invoice fees annually in advance unless an order form says otherwise.
+
+<Frame caption="Mintlify plan comparison from the official site, 2026-12-08. This guide models only Pro annual.">
+  <img src="/images/pricing-teardowns/mintlify/mintlify-plan-comparison-2026-12-08.png" alt="Mintlify Free, Pro, and Enterprise cards with Annual selected, showing Pro at $450 per month" />
+</Frame>
+
+<Frame caption="Mintlify AI action credit rates from the official site, 2026-12-08. This guide models only Pro annual.">
+  <img src="/images/pricing-teardowns/mintlify/mintlify-ai-action-rates-2026-12-08.png" alt="Mintlify credit rate table showing 25 credits for an Assistant answer and 250 for an autonomous Autopilot update" />
+</Frame>
+
+[View the official pricing page](https://www.mintlify.com/pricing). [View the official credit rates](https://www.mintlify.com/docs/credits).
+
+This example covers the USD Pro plan on annual billing for one documentation project with its 10,000 monthly credits.
+
+The worked bill excludes credit overages, credit packs, monthly billing, Enterprise order forms, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | Documentation platform |
+| Buyer | Developer teams; Technical writers |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual prepaid fee; Pooled monthly credits; Credit rollover |
+
+## What Mintlify charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro plan | $450 per month billed annually, or $540 per month billed monthly | Annual price of 12 × $450.00 = $5,400.00 billed in advance |
+| Credits | Each Pro plan adds 10,000 credits a month to one organization balance shared by every project. Unused credits roll over. | Track the credit balance in the application, outside the fixed charge |
+| Credit prices | An Assistant answer costs 25 credits. Autopilot uses 250 credits when it opens or updates a pull request on its own. Unanswered questions and user-requested Autopilot updates cost zero credits. | Meter only actions that produce a result |
+| Overages | Off by default. When a project enables them, credits beyond the balance cost $0.01 each, with an optional spend limit. | Excluded from the worked bill |
+
+## Design takeaways
+
+1. **Charge for results.** An Assistant answer costs 25 credits, and a question it cannot answer costs nothing. The meter counts successful outcomes. [Published terms](https://www.mintlify.com/docs/credits).
+2. **Pool credits across projects.** Each Pro plan contributes 10,000 monthly credits to one organization balance, and unused credits carry into the next month. Every project draws from the shared pool unless credits are allocated to it. [Published terms](https://www.mintlify.com/docs/credits).
+
+## How Mintlify's pricing maps to Flexprice
+
+| Mintlify concept | Flexprice configuration |
+| --- | --- |
+| Mintlify Pro plan | Fixed annual price of $5,400.00 USD per Pro project |
+| Invoice timing | Bill the annual charge in advance |
+| Monthly credits | An organization-level credit wallet funded monthly. Track project-level usage and rollover separately from the annual fee. |
+
+To track credit usage separately, attribute each successful AI action to the paying organization and retain its project ID. Debit the weighted credit amount from that organization's balance. Track the monthly Pro contribution and rollover independently from invoice renewal.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Mintlify Pro annual example",
+  "lookup_key": "mintlify_pricing_example",
+  "description": "the USD Pro plan on annual billing for one documentation project with its 10,000 monthly credits"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+**Mintlify Pro plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mintlify_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Mintlify Pro plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "5400.00"
+}
+```
+
+Use the paying organization as the customer and create one annual subscription per Pro project.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_mintlify_example",
+  "plan_id": "plan_mintlify_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_mintlify_plan_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+A team buys Pro on annual billing for one project. The opening invoice is 12 × $450.00 = **$5,400.00 USD** for the year, before any credit overages.
+
+Verify that the opening invoice includes one annual charge of $5,400.00 for the correct service dates.
+
+## Pricing sources
+
+- Lists the annual and monthly Pro prices, 10,000 monthly credits, and the $0.01 credit overage rate. [Mintlify pricing](https://www.mintlify.com/pricing).
+- Explains credit prices per AI action, the shared organization balance, and rollover. [Mintlify credit pricing](https://www.mintlify.com/docs/credits).
+- States that fees are invoiced annually in advance unless an order form specifies otherwise. [Mintlify terms of service](https://www.mintlify.com/legal/terms).
+
+Pricing checked on 2026-12-08.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)
