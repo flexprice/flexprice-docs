@@ -1,0 +1,42 @@
+---
+title: "Complete a Draft Contract"
+description: "Turn confirmed contract terms into a linked subscription and optional performance obligations through the API"
+---
+
+Use the Contracts API to set up billing for an existing draft contract. Completing the draft uses the values you send in the request. It does not automatically turn extracted or saved review data into charges.
+
+## Create the linked subscription
+
+Send `POST /v1/contracts/{id}/complete-draft` with subscription write access. The contract must be in draft and cannot already have a linked subscription. Send either an existing `customer_id` or a new `customer`, and provide the term dates, currency, IANA timezone, and at least one charge. The timezone must match the existing customer's billing timezone when you select one.
+
+The example uses an existing customer in UTC and an existing product. It splits a total of USD 1,200 into monthly charges billed in advance and leaves the subscription in draft. The `remainder` billing term allocates the full charge here because there are no other billing terms on that charge.
+
+```bash
+curl --request POST \
+  --url "https://us.api.flexprice.io/v1/contracts/${CONTRACT_ID}/complete-draft" \
+  --header "x-api-key: $FLEXPRICE_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "customer_id": "cust_example",
+    "currency": "usd",
+    "term_start": "2027-01-01T00:00:00Z",
+    "term_end": "2028-01-01T00:00:00Z",
+    "timezone": "UTC",
+    "charges": [
+      {
+        "product_id": "prod_example",
+        "total_amount": "1200",
+        "billing_period": "MONTHLY",
+        "billing_period_count": 1,
+        "billing_terms": [
+          {"kind": "recurring", "value_type": "remainder", "invoice_cadence": "ADVANCE"}
+        ]
+      }
+    ],
+    "activate": false
+  }'
+```
+
+Flexprice creates a price for each billing term and associates the subscription with the contract. Omit `plan_id` to use a shared plan with no prices. You can also create `products` and refer to them by `product_lookup_key` in charges or `performance_obligations`. Performance obligations can specify a recognition method, service dates, an allocated amount, and an optional product.
+
+The `200 OK` response returns the contract, including the linked subscription in `associations`. Use `activate: true` to also activate the subscription from `term_start`. Activation runs after the draft subscription is linked. If activation fails, fetch the contract and check the linked subscription before retrying. Do not submit completion again for an already linked contract.
