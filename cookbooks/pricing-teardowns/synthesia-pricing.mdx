@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Synthesia's Pricing?"
+sidebarTitle: "Synthesia Pricing"
+description: "Model Synthesia's Starter annual in Flexprice"
+---
+
+Synthesia Starter costs $168 a year on yearly billing and includes 15,000 credits for the year. Synthesia bills at the start of each billing period and grants annual credits when the term starts.
+
+<Frame caption="Synthesia plan comparison from the official site, 2026-12-08. This guide models only Starter annual.">
+  <img src="/images/pricing-teardowns/synthesia/synthesia-plan-comparison-2026-12-08.png" alt="Synthesia Basic, Starter, and Pro cards with Yearly selected, showing Starter at $14 per month and $168 billed yearly for 15,000 credits" />
+</Frame>
+
+[View the official pricing page](https://www.synthesia.io/pricing).
+
+This example covers the USD Starter plan on yearly billing with its 15,000 annual credits, for one user.
+
+The worked bill excludes monthly billing, Pro and Team plans, purchased credits, mid-term upgrades, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | AI video generation |
+| Buyer | Marketing teams; Training teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual prepaid fee; Upfront credit grant; Billing-period reset |
+
+## What Synthesia charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter yearly | $14 per month, $168 billed yearly, with 15,000 credits per year | One fixed annual price of $168.00 billed in advance |
+| Credit grant | Annual plans receive the full year's credits when the plan starts or renews. Monthly plans receive credits each month. | Issue the annual grant in the application at the start of the term |
+| Credit usage | Credits are one balance across video creation, dubbing, surveys, and other features. Video creation uses about 100 credits per minute of finished video. | Track credit consumption in the application |
+| Billing timing | Licenses are billed at the start of the billing period. Purchases are non-cancelable and generally non-refundable. | Set the invoice cadence to advance |
+
+## Design takeaways
+
+1. **Match the grant to the billing interval.** Annual Starter receives all 15,000 credits at the start of the term, while monthly plans receive credits each month. The grant schedule follows the billing interval the buyer chose. [Published terms](https://help.synthesia.io/en/articles/11972627-what-are-credits-and-how-do-they-work-on-self-serve-plans).
+2. **Translate credits into output.** Video creation uses about 100 credits per minute of finished video, so buyers can estimate how many minutes a balance covers. [Published terms](https://help.synthesia.io/en/articles/11972627-what-are-credits-and-how-do-they-work-on-self-serve-plans).
+
+## How Synthesia's pricing maps to Flexprice
+
+| Synthesia concept | Flexprice configuration |
+| --- | --- |
+| Synthesia Starter plan | Fixed annual price of $168.00 USD per user |
+| Invoice timing | Bill the annual charge in advance |
+| Annual credits | An annual plan credit grant of 15,000 credits at term start and renewal. The price payload below covers the license fee. |
+
+For allowance tracking, issue one 15,000-credit grant at paid activation and once per renewal. Track consumption across covered features against the same term balance. Expire unused plan credits when the term resets.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Synthesia Starter annual example",
+  "lookup_key": "synthesia_pricing_example",
+  "description": "the USD Starter plan on yearly billing with its 15,000 annual credits, for one user"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+**Synthesia Starter plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_synthesia_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Synthesia Starter plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "168.00"
+}
+```
+
+Use the paying user as the customer and create one annual subscription for the Starter plan.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_synthesia_example",
+  "plan_id": "plan_synthesia_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_synthesia_plan_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+One user buys Starter on yearly billing. The opening invoice is 1 × $168.00 = **$168.00 USD**, billed at the start of the annual term. The application issues the 15,000-credit grant separately.
+
+Verify that the opening invoice includes one annual charge of $168.00 for the correct service dates.
+
+## Pricing sources
+
+- Lists the yearly Starter price of $168 and its 15,000 credits per year. [Synthesia pricing](https://www.synthesia.io/pricing).
+- Explains that annual plans receive the full year's credits at the start of the term and how credits measure usage. [Synthesia credits guide](https://help.synthesia.io/en/articles/11972627-what-are-credits-and-how-do-they-work-on-self-serve-plans).
+- States that licenses are billed at the start of the billing period. [Synthesia billing policy](https://help.synthesia.io/en/articles/15972602-what-is-synthesia-s-refund-and-billing-policy).
+
+Pricing checked on 2026-12-08.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

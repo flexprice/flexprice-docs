@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle Zapier's Pricing?"
+sidebarTitle: "Zapier Pricing"
+description: "Model Zapier's Professional monthly in Flexprice"
+---
+
+Zapier Professional costs $29.99 a month on monthly billing and includes 750 tasks. Zapier collects each plan payment before the period it covers.
+
+<Frame caption="Zapier plan comparison from the official site, 2026-12-08. This guide models only Professional monthly.">
+  <img src="/images/pricing-teardowns/zapier/zapier-plan-comparison-2026-12-08.png" alt="Zapier Free, Professional, Team, and Enterprise cards with Pay monthly selected, showing $29.99 per month for 750 tasks on Professional" />
+</Frame>
+
+[View the official pricing page](https://zapier.com/pricing).
+
+This example covers the USD Professional plan paid monthly with its 750-task allowance, for one account over a full monthly billing period.
+
+The worked bill excludes pay-per-task usage, larger task tiers, annual billing, add-ons, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Tiered pricing |
+| Industry | Workflow automation |
+| Buyer | Operations teams; Solo builders |
+| Sales motion | Self-serve |
+| Billing mechanics | Prepaid monthly fee; Task allowance per billing period |
+
+## What Zapier charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Professional plan | $29.99 per month paid monthly, with 750 tasks | One fixed monthly price billed in advance |
+| Billing period | Paid plans are prepaid for the next monthly or annual billing period | Set the invoice cadence to advance |
+| Task allowance | A successful action typically uses one task in Classic Zaps. Some products apply different rates. Upgrading resets the billing date and available tasks. | Use an account-level task meter and treat plan upgrades as a new allowance window |
+| Task limit | With pay-per-task billing enabled, extra tasks are charged for the rest of the period. Workflows stop when total usage reaches three times the plan's task limit. | Model extra tasks as a separate usage charge outside this example |
+
+## Design takeaways
+
+1. **Bound the overage.** The plan fee covers 750 tasks. Pay-per-task billing keeps workflows running past that limit until total usage reaches three times the allowance, which caps how far a period can run over. [Published terms](https://help.zapier.com/hc/en-us/articles/15279018245901-How-pay-per-task-billing-works-in-Zapier).
+2. **Count eligible actions.** A single Classic Zap run can use several tasks because successful action steps count individually. An account-level meter can sum one task per eligible step while leaving room for products with different rates. [Published terms](https://help.zapier.com/hc/en-us/articles/8496196837261-How-is-task-usage-measured-in-Zapier).
+
+## How Zapier's pricing maps to Flexprice
+
+| Zapier concept | Flexprice configuration |
+| --- | --- |
+| Zapier Professional plan | Fixed monthly price of $29.99 USD per account |
+| Invoice timing | Bill the monthly charge in advance |
+| Task allowance | SUM meter for eligible task units per account and a 750-task entitlement aligned to the billing period. The application handles real-time access and upgrade resets. |
+
+To track included usage separately, emit one `task_completed` event with a `task_units` property for each eligible action. Sum `task_units` for the paying account. Use a unique event ID per action so retries do not increase usage.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Zapier Professional monthly example",
+  "lookup_key": "zapier_pricing_example",
+  "description": "the USD Professional plan paid monthly with its 750-task allowance, for one account over a full monthly billing period"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Zapier Professional plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_zapier_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Zapier Professional plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "29.99"
+}
+```
+
+Use the paying Zapier account as the customer and create one monthly subscription for its Professional plan.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_zapier_example",
+  "plan_id": "plan_zapier_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_zapier_plan_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+One account pays monthly for Professional and uses 600 of its 750 included tasks in the period. Its prepaid invoice is 1 × $29.99 = **$29.99 USD**. The 600 tasks add $0.
+
+Verify that the opening invoice includes one monthly charge of $29.99 for the correct service dates.
+
+## Pricing sources
+
+- Lists the monthly Professional price and its 750-task allowance. [Zapier pricing](https://zapier.com/pricing).
+- States that paid plans are prepaid for the next monthly or annual period. [Zapier invoice guide](https://help.zapier.com/hc/en-us/articles/8496311316237-Access-and-manage-your-invoices).
+- Explains pay-per-task billing past the task limit and its 3x usage cap. [Zapier pay-per-task guide](https://help.zapier.com/hc/en-us/articles/15279018245901-How-pay-per-task-billing-works-in-Zapier).
+- Defines which actions count as tasks in Classic Zaps. [Zapier task counting guide](https://help.zapier.com/hc/en-us/articles/8496196837261-How-is-task-usage-measured-in-Zapier).
+- Explains that upgrading resets the task count and billing date. [Zapier plan changes guide](https://help.zapier.com/hc/en-us/articles/8496277302157-Upgrade-or-downgrade-your-Zapier-plan).
+
+Pricing checked on 2026-12-08.
+
+## Related guide
+
+[Usage-based pricing](/cookbooks/billing-recipes/usage-based-pricing)

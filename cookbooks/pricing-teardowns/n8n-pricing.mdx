@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle n8n's Pricing?"
+sidebarTitle: "n8n Pricing"
+description: "Model n8n's Cloud Starter monthly in Flexprice"
+---
+
+n8n Cloud Starter costs $24 a month on monthly billing and includes 2,500 workflow executions. n8n bills each month in advance and resets execution counts on the first day of every calendar month.
+
+<Frame caption="n8n plan comparison from the official site, 2026-12-08. This guide models only Cloud Starter monthly.">
+  <img src="/images/pricing-teardowns/n8n/n8n-plan-comparison-2026-12-08.png" alt="n8n Starter, Pro, Business, and Enterprise cards showing $24 per month billed monthly for 2.5k workflow executions on Starter" />
+</Frame>
+
+[View the official pricing page](https://n8n.io/pricing/).
+
+This example covers the USD n8n Cloud Starter plan on monthly billing with 2,500 workflow executions, for one account over a full monthly billing period.
+
+The worked bill excludes annual billing, higher plans, mid-cycle upgrades, self-hosted plans, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Tiered pricing |
+| Industry | Workflow automation |
+| Buyer | Technical teams; Solo builders |
+| Sales motion | Self-serve |
+| Billing mechanics | Prepaid monthly fee; Execution allowance; Calendar-month reset |
+
+## What n8n charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter plan | $24 per month billed monthly, with 2,500 workflow executions and unlimited steps | One fixed monthly price billed in advance |
+| Execution counting | Pricing is based on monthly workflow executions, regardless of workflow complexity | Count runs, not steps, as the usage unit |
+| Reset date | Executions reset on the 1st day of each calendar month, regardless of the billing date | Track the allowance on calendar months separately from the billing anniversary |
+| Limit behavior | Executions at the limit fail immediately with an error. They are not queued or retried. | Enforce the allowance in the application before a run starts |
+| Monthly upgrades | Features and limits change immediately. The full new price is billed on the next billing date with no proration. | Excluded from the worked bill |
+
+## Design takeaways
+
+1. **Separate the allowance clock from the billing clock.** n8n bills Starter on the account's billing date but resets execution counts on the 1st of each calendar month. The usage window and the invoice period therefore follow different dates. [Published terms](https://support.n8n.io/article/can-i-add-more-executions).
+2. **Make the cap visible at run time.** Runs over the limit fail right away with an error and no backlog, so the execution allowance acts as a hard cap until the reset or an upgrade. [Published terms](https://support.n8n.io/article/can-you-reset-my-executions).
+
+## How n8n's pricing maps to Flexprice
+
+| n8n concept | Flexprice configuration |
+| --- | --- |
+| n8n Cloud Starter plan | Fixed monthly price of $24.00 USD per account |
+| Invoice timing | Bill the monthly charge in advance |
+| Workflow executions | An account-level COUNT meter records one event per counted execution. The application enforces the 2,500-run cap and resets it on the first of each calendar month. |
+
+For allowance tracking, count one `workflow_execution` event per execution ID for the paying instance. Maintain the calendar-month cap in the application. The monthly recurring price can renew on the signup date even when the cap resets on the first.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "n8n Cloud Starter monthly example",
+  "lookup_key": "n8n_pricing_example",
+  "description": "the USD n8n Cloud Starter plan on monthly billing with 2,500 workflow executions, for one account over a full monthly billing period"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**n8n Cloud Starter plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_n8n_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "n8n Cloud Starter plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "24.00"
+}
+```
+
+Use the paying n8n Cloud account as the customer and create one monthly subscription for its Starter plan.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_n8n_example",
+  "plan_id": "plan_n8n_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_n8n_plan_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+One account subscribes to Starter on monthly billing and runs 2,000 executions in a calendar month. Its prepaid invoice is 1 × $24.00 = **$24.00 USD**. The included executions add $0.
+
+Verify that the opening invoice includes one monthly charge of $24.00 for the correct service dates.
+
+## Pricing sources
+
+- Lists the monthly Starter price and its 2,500 workflow executions. [n8n pricing](https://n8n.io/pricing/).
+- Explains that a monthly plan is billed on the billing date for the upcoming month without proration. [n8n plan change guide](https://support.n8n.io/article/changing-your-plan-billing-and-proration).
+- States that executions reset on the first day of each calendar month regardless of the billing date. [n8n executions guide](https://support.n8n.io/article/can-i-add-more-executions).
+- Explains that executions at the limit fail immediately and are not queued. [n8n execution limit guide](https://support.n8n.io/article/can-you-reset-my-executions).
+
+Pricing checked on 2026-12-08.
+
+## Related guide
+
+[Link features to plans](/docs/product-catalogue/features/linking-to-plans)
