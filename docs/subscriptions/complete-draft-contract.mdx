@@ -5,9 +5,11 @@ description: "Turn confirmed contract terms into a linked subscription and optio
 
 Use the Contracts API to set up billing for an existing draft contract. Completing the draft uses the values you send in the request. It does not automatically turn extracted or saved review data into charges.
 
+If you use the contract review API first, check the `checks` array in the review response. Each item names a step, a field path, and a message, for example when the extracted charges do not add up to the contract value. These items also count toward `to_check`. Extraction reports net-day payment terms such as `30 NET` separately from how often a charge bills. For a 30-day invoice due date at completion, send `payment_terms_type: "DAYS"` and `payment_terms_days: 30`.
+
 ## Create the linked subscription
 
-Send `POST /v1/contracts/{id}/complete-draft` with subscription write access. The contract must be in draft and cannot already have a linked subscription. Send either an existing `customer_id` or a new `customer`, and provide the term dates, currency, IANA timezone, and at least one charge. The timezone must match the existing customer's billing timezone when you select one.
+Send `POST /v1/contracts/{id}/complete-draft` with subscription write access. The contract must be in draft and cannot already have a linked subscription. Send either an existing `customer_id` or a new `customer`, plus the term dates, currency, and at least one charge. Omit `timezone` to use the customer's billing timezone, or UTC if none is set. If you select an existing customer and send a timezone, it must match that customer's billing timezone.
 
 The example uses an existing customer in UTC and an existing product. It splits a total of USD 1,200 into monthly charges billed in advance and leaves the subscription in draft. The `remainder` billing term allocates the full charge here because there are no other billing terms on that charge.
 
@@ -37,6 +39,20 @@ curl --request POST \
   }'
 ```
 
-Flexprice creates a price for each billing term and associates the subscription with the contract. Omit `plan_id` to use a shared plan with no prices. You can also create `products` and refer to them by `product_lookup_key` in charges or `performance_obligations`. Performance obligations can specify a recognition method, service dates, an allocated amount, and an optional product.
+Flexprice creates a price for each billing term and associates the subscription with the contract. Omit `plan_id` to use a shared plan with no prices. You can also create `products` and refer to them by `product_lookup_key` in charges or `performance_obligations`.
 
-The `200 OK` response returns the contract, including the linked subscription in `associations`. Use `activate: true` to also activate the subscription from `term_start`. Activation runs after the draft subscription is linked. If activation fails, fetch the contract and check the linked subscription before retrying. Do not submit completion again for an already linked contract.
+For [revenue recognition](/docs/data-exports/revenue-recognition), set `contract_value` in the contract currency and allocate that exact amount across all performance obligations. Send amounts as decimal strings with at most eight decimal places. If you omit `contract_value`, it defaults to zero. Each obligation needs a name, a recognition method, a service start, and an allocated amount. Include a service end unless the method is `point_in_time`, which defaults the end to the service start. A product is optional.
+
+The `200 OK` response returns the contract, including `contract_value` and the linked subscription in `associations`. Use `activate: true` to activate the contract and subscription from `term_start` after completion. If activation fails after completion, the contract remains a completed draft. Fetch it to confirm the linked subscription and retry activation, not completion.
+
+## Activate a completed draft
+
+Send `POST /v1/contracts/{id}/activate` with subscription write access. The start must be on or after the start used to complete the contract and before its term end.
+
+```json
+{
+  "term_start": "2027-01-01T00:00:00Z"
+}
+```
+
+The response returns the activated contract. For a backdated start, Flexprice starts billing for past periods after activation commits. Invoice creation does not have to finish before the activation response returns.
