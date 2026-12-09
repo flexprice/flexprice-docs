@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Clerk's Pricing?"
+sidebarTitle: "Clerk Pricing"
+description: "Model Clerk's Pro annual subscription with retained-user allowances in Flexprice"
+---
+
+Clerk provides authentication components and user management for applications. Pro pairs a recurring platform fee with an allowance for each app. Its user meter counts people who return at least 24 hours after signing up.
+
+<Frame caption="Clerk annual plan comparison from the official site, 2026-12-09. This guide models only Pro annual subscription with retained-user allowances.">
+  <img src="/images/pricing-teardowns/clerk/clerk-plan-comparison-2026-12-09.png" alt="Clerk pricing comparison showing Hobby, $20 Pro and $250 Business monthly equivalents with annual billing selected, and custom Enterprise" />
+</Frame>
+
+[View the official pricing page](https://clerk.com/pricing).
+
+This example covers one app on a USD Pro account billed annually, with monthly usage within the included allowances.
+
+The worked bill excludes usage overages, add-ons, enterprise terms, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid; Subscription; Usage-based |
+| Industry | Application authentication and user management |
+| Buyer | Product teams and application developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual platform fee; Monthly per-app allowances and separate usage charges |
+
+## What Clerk charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro platform fee | $20/month billed annually, or $25 on monthly billing | Charge $240.00 for the modeled annual term |
+| Retained users | 50,000 monthly retained users included per app; the first published overage rate is $0.02/user and volume discounts apply | Track monthly usage for each app separately |
+| User qualification | A user returns in the month at least 24 hours after signup | Check signup and activity timestamps before counting the user once |
+| Connections | One SSO and one Directory Sync connection included per app | Keep the two counters separate from retained users |
+
+## Design takeaways
+
+1. **Qualify before counting.** Signup alone does not qualify a user. Evaluate the 24-hour rule before incrementing a retained-user meter, and use one qualifying user per app per month. [Published terms](https://clerk.com/pricing).
+2. **Keep the allowance window independent.** An annual payment does not turn twelve monthly allowances into an annual pool. Keep separate monthly app counters even when the base price renews once a year. [Published terms](https://clerk.com/legal/standard-terms).
+
+## How Clerk's pricing maps to Flexprice
+
+| Clerk concept | Flexprice configuration |
+| --- | --- |
+| Pro annual platform fee | Fixed annual price of $240.00 USD per subscription |
+| Invoice timing | Bill the annual charge in advance |
+| Monthly retained-user allowance | Application-level count for each app, separate from the annual price |
+
+Track monthly retained users by app in the application. Count each user once in a month when they return at least 24 hours after signup. Compare each app's count with its own 50,000 allowance. This fixed-price setup models an account with usage inside its allowances.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Clerk Pro annual subscription with retained-user allowances example",
+  "lookup_key": "clerk_pricing_example",
+  "description": "one app on a USD Pro account billed annually, with monthly usage within the included allowances"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+**Pro annual platform fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_clerk_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Pro annual platform fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "240.00"
+}
+```
+
+Keep one annual base price per paying account. Additional apps do not multiply this platform fee.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_clerk_example",
+  "plan_id": "plan_clerk_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_clerk_pro_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+One account has one app with 37,000 monthly retained users and no billable extras. Its yearly platform charge is 12 × $20.00 = **$240.00** before tax. There is no retained-user overage for the illustrated month.
+
+Verify that the opening invoice includes one annual charge of $240.00 for the correct service dates.
+
+## Pricing sources
+
+- Annual and monthly Pro prices, allowances, and retained-user rules. [Clerk pricing](https://clerk.com/pricing).
+- Recurring subscription fees and monthly usage billing are separate. [Clerk standard terms](https://clerk.com/legal/standard-terms).
+- User qualification and examples of costs above included usage. [Clerk pricing explanation](https://clerk.com/articles/clerk-pricing-explained).
+
+Pricing checked on 2026-12-09.
+
+## Related guide
+
+[Metered features and entitlements](/docs/product-catalogue/features/entitlement-grants) explains how to track included quantities separately from recurring prices.

@@ -1,0 +1,178 @@
+---
+title: "Can Flexprice Handle Algolia's Pricing?"
+sidebarTitle: "Algolia Pricing"
+description: "Model Algolia's Grow pay-as-you-go search requests in Flexprice"
+---
+
+Algolia sells hosted search APIs. On Grow pay as you go, search requests and stored records each have their own free allowance and overage price. The example models the search-request line from a month with record usage inside the included amount.
+
+<Frame caption="Algolia search plan comparison from the official site, 2026-12-09. This guide models only Grow pay-as-you-go search requests.">
+  <img src="/images/pricing-teardowns/algolia/algolia-plan-comparison-2026-12-09.png" alt="Algolia plan cards showing the Grow and Grow Plus search request and record allowances beside Free and Elevate" />
+</Frame>
+
+[View the official pricing page](https://www.algolia.com/pricing).
+
+This example covers search-request overage on one USD Grow pay-as-you-go application.
+
+The worked bill excludes record overage, recommendations, Grow Plus, annual prepayment, legacy plans, contractual rates, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Hosted site and app search |
+| Buyer | Product, search engineering, and commerce teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Separate free monthly allowances; Monthly overages billed in arrears |
+
+## What Algolia charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Search requests | 10,000/month included, then $0.50 per 1,000 on Grow | Use a graduated request price with a zero-cost first tier |
+| Request unit | A single network request can bundle up to 50 search queries | Count the request once, regardless of the number of bundled queries |
+| Records | 100,000 included, then $0.40 per 1,000; standard replicas count and the three highest days are excluded | Keep record measurement on a separate daily inventory series |
+| Invoice timing | Grow pay as you go bills monthly in arrears | Invoice usage after the measured month closes |
+
+## Design takeaways
+
+1. **Count at the request boundary.** A single request with three queries consumes one request. Emit usage at the search API boundary so the price follows network requests even when clients batch queries. [Published terms](https://support.algolia.com/hc/en-us/articles/15745996583441-How-am-I-billed-on-the-Grow-plan).
+2. **Keep record measurement separate.** The record rule uses daily inventory across indices and applies a peak-day exclusion. Preserve daily inventories independently from the request counter so the record allowance can be assessed on its own. [Published terms](https://support.algolia.com/hc/en-us/articles/15745996583441-How-am-I-billed-on-the-Grow-plan).
+
+## How Algolia's pricing maps to Flexprice
+
+| Algolia concept | Flexprice configuration |
+| --- | --- |
+| Grow search requests | Monthly SUM meter on `search_requests` for `algolia_grow_search`, with a graduated price in arrears |
+| Invoice timing | Monthly bill for the completed period |
+
+Track only Grow search requests on this price. Count the network calls to the search endpoint, rather than individual queries inside the call. Maintain a separate record calculation if you need to bill record overages.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Algolia Grow pay-as-you-go search requests example",
+  "lookup_key": "algolia_pricing_example",
+  "description": "search-request overage on one USD Grow pay-as-you-go application"
+}
+```
+
+### Metered feature
+
+Create the [metered feature](/docs/product-catalogue/features/linking-to-plans) with `POST /features`.
+
+**Grow search requests**
+
+```json
+{
+  "name": "Grow search requests",
+  "lookup_key": "algolia_grow_search_search_requests",
+  "type": "metered",
+  "meter": {
+    "name": "Grow search requests",
+    "event_name": "algolia_grow_search",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "search_requests"
+    }
+  }
+}
+```
+
+### Usage price
+
+Use `POST /prices` to create the monthly [graduated usage price](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the meter ID returned for the corresponding feature. Set the price and subscription to start at midnight UTC on the first day of the same upcoming test month. The requests below use January 2027.
+
+The paid tier uses $0.0005 per request, which is $0.50 per 1,000. The Grow terms specify per-request pricing in the order summary. Check your rate there before applying this list rate.
+
+**Grow search requests**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_algolia_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Grow search requests",
+  "type": "USAGE",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "invoice_cadence": "ARREAR",
+  "meter_id": "meter_algolia_search_example",
+  "tiers": [
+    {
+      "up_to": 10000,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.0005"
+    }
+  ],
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Test subscription and usage
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the period-end invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) before creating an active subscription. Use the customer response's `id` as `customer_id` and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_algolia_example",
+  "plan_id": "plan_algolia_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_algolia_search_example"
+  ],
+  "collection_method": "send_invoice",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+After the test period starts, send the sample usage through `POST /events`. Replace the example `external_customer_id` with the `external_id` of the customer on the subscription. Send the sample batch on its event date. Store its event ID and original timestamp together and reuse both on every retry. In an integration, timestamp batches within the period when the requests happened and split batches at the billing boundary. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Grow search requests**
+
+```json
+{
+  "event_name": "algolia_grow_search",
+  "event_id": "evt_algolia_search_example",
+  "external_customer_id": "account_algolia_example",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "properties": {
+    "search_requests": "16000"
+  }
+}
+```
+
+## Worked bill
+
+The application makes 16,000 search requests in one full month and stays under 100,000 billable records. The first 10,000 requests cost $0.00. The next 6,000 cost 6 × $0.50 = **$3.00** before tax on the next invoice.
+
+Confirm that [usage events were processed](/docs/event-ingestion/event-debugger) before period close. Inspect the invoice for that completed period to verify the usage and the **$3.00** amount.
+
+## Pricing sources
+
+- Search plan comparison and displayed request and record rates. [Algolia pricing](https://www.algolia.com/pricing).
+- Meter definitions, allowances, and treatment of replicas and peak record days. [Algolia Grow billing guide](https://support.algolia.com/hc/en-us/articles/15745996583441-How-am-I-billed-on-the-Grow-plan).
+- Per-request pricing and monthly arrears on pay as you go. [Algolia Grow plan terms](https://www.algolia.com/policies/grow-plan-specific-terms).
+
+Pricing checked on 2026-12-09.
+
+## Related guide
+
+[Configure usage-based pricing](/docs/product-catalogue/plans/pricing) to combine a free quantity and a paid tier.

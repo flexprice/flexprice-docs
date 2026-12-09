@@ -1,0 +1,262 @@
+---
+title: "Can Flexprice Handle WorkOS's Pricing?"
+sidebarTitle: "WorkOS Pricing"
+description: "Model WorkOS's pay-as-you-go SSO and Directory Sync in Flexprice"
+---
+
+WorkOS provides enterprise authentication and user provisioning for application teams. It bills Single Sign-On and Directory Sync as separate connection counts. Each count gets its own graduated volume rates, so only the connections in a higher band use that band's rate.
+
+<Frame caption="WorkOS pricing options from the official site, 2026-12-09. This guide models only pay-as-you-go SSO and Directory Sync.">
+  <img src="/images/pricing-teardowns/workos/workos-plan-comparison-2026-12-09.png" alt="WorkOS Pay as you go and Annual Credits options, with published volume discounts on pay as you go" />
+</Frame>
+
+<Frame caption="WorkOS SSO and Directory Sync connection rates from the official site, 2026-12-09. This guide models only pay-as-you-go SSO and Directory Sync.">
+  <img src="/images/pricing-teardowns/workos/workos-connection-rates-2026-12-09.png" alt="WorkOS Single Sign-On and Directory Sync rate cards, each showing four bands from $125 to $65 per connection" />
+</Frame>
+
+[View the official pricing page](https://workos.com/pricing). [View the connection cost worksheet](https://workos.com/blog/estimate-sso-scim-costs).
+
+This example covers one USD pay-as-you-go production account using SSO and Directory Sync, with at most 100 billable connections of each type.
+
+The worked bill excludes custom pricing above 100 connections of either type, annual credits, paid AuthKit usage, other services, connection changes during the worked month, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Enterprise identity infrastructure |
+| Buyer | B2B application teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Separate monthly SSO and Directory Sync counts; Graduated charges in arrears |
+
+## What WorkOS charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Connection bands for each product | 1–15 at $125 each; 16–30 at $100; 31–50 at $80; 51–100 at $65 | Use graduated tiers on two separate prices |
+| Separate counts | An SSO connection and a Directory Sync directory are independently billed | Keep each type in its own meter |
+| Billing and environments | Pay-as-you-go connection use is billed monthly; staging is free | Send only production quantities for the completed billing period |
+| Above 100 | Contact sales for each count above the listed range | Handle quoted pricing separately |
+
+## Design takeaways
+
+1. **Keep the discount bands independent.** Seventeen SSO connections move two units to the second band. Three directories still use the first band. Combining both counts would discount units on the wrong line. [Published terms](https://workos.com/blog/estimate-sso-scim-costs).
+2. **Bill from rated connection counts.** Sign-ins and sync jobs are activity on a connection. Feed a billing-period connection count into each meter so a busy identity provider does not produce extra connection charges. [Published terms](https://workos.com/docs/dashboard/billing).
+
+## How WorkOS's pricing maps to Flexprice
+
+| WorkOS concept | Flexprice configuration |
+| --- | --- |
+| SSO connections | Monthly SUM meter on `connections` for `workos_sso_count`, with a graduated price in arrears |
+| Directory Sync directories | Monthly SUM meter on `connections` for `workos_directory_count`, with a graduated price in arrears |
+| Invoice timing | Monthly bill for the completed period |
+
+Use the paying production account as the customer. Supply one completed billable count per connection type for the period. For the test, keep the 17 SSO connections and 3 Directory Sync directories unchanged throughout the month. Before sending either total, validate each count is between zero and 100. If either exceeds 100, route the account for quoted pricing and skip this test configuration.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "WorkOS pay-as-you-go SSO and Directory Sync example",
+  "lookup_key": "workos_pricing_example",
+  "description": "one USD pay-as-you-go production account using SSO and Directory Sync, with at most 100 billable connections of each type"
+}
+```
+
+### Metered features
+
+Create the [metered features](/docs/product-catalogue/features/linking-to-plans) with `POST /features`.
+
+**SSO connections**
+
+```json
+{
+  "name": "SSO connections",
+  "lookup_key": "workos_sso_count_connections",
+  "type": "metered",
+  "meter": {
+    "name": "SSO connections",
+    "event_name": "workos_sso_count",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "connections"
+    }
+  }
+}
+```
+
+**Directory Sync directories**
+
+```json
+{
+  "name": "Directory Sync directories",
+  "lookup_key": "workos_directory_count_connections",
+  "type": "metered",
+  "meter": {
+    "name": "Directory Sync directories",
+    "event_name": "workos_directory_count",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "connections"
+    }
+  }
+}
+```
+
+### Usage prices
+
+Use `POST /prices` to create the monthly [graduated usage prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the meter ID returned for the corresponding feature. Set the price and subscription to start at midnight UTC on the first day of the same upcoming test month. The requests below use January 2027.
+
+The last tier in each Flexprice price has no upper bound. Apply the documented 100-connection limit before sending usage, so the test price cannot rate connections outside the published range.
+
+**SSO connections**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_workos_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "SSO connections",
+  "type": "USAGE",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "invoice_cadence": "ARREAR",
+  "meter_id": "meter_workos_sso_example",
+  "tiers": [
+    {
+      "up_to": 15,
+      "unit_amount": "125.00"
+    },
+    {
+      "up_to": 30,
+      "unit_amount": "100.00"
+    },
+    {
+      "up_to": 50,
+      "unit_amount": "80.00"
+    },
+    {
+      "unit_amount": "65.00"
+    }
+  ],
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Directory Sync directories**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_workos_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Directory Sync directories",
+  "type": "USAGE",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "invoice_cadence": "ARREAR",
+  "meter_id": "meter_workos_directory_example",
+  "tiers": [
+    {
+      "up_to": 15,
+      "unit_amount": "125.00"
+    },
+    {
+      "up_to": 30,
+      "unit_amount": "100.00"
+    },
+    {
+      "up_to": 50,
+      "unit_amount": "80.00"
+    },
+    {
+      "unit_amount": "65.00"
+    }
+  ],
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Test subscription and usage
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the period-end invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) before creating an active subscription. Use the customer response's `id` as `customer_id` and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_workos_example",
+  "plan_id": "plan_workos_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_workos_sso_example",
+    "price_workos_directory_example"
+  ],
+  "collection_method": "send_invoice",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+After the test period starts, send the sample usage through `POST /events`. Replace the example `external_customer_id` with the `external_id` of the customer on the subscription. On the sample event date, send each final connection count once before the test period closes. Store the event ID and original timestamp together and reuse both on every retry so the count is recorded once. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**SSO connections**
+
+```json
+{
+  "event_name": "workos_sso_count",
+  "event_id": "evt_workos_sso_example",
+  "external_customer_id": "account_workos_example",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "properties": {
+    "connections": "17"
+  }
+}
+```
+
+**Directory Sync directories**
+
+```json
+{
+  "event_name": "workos_directory_count",
+  "event_id": "evt_workos_directory_example",
+  "external_customer_id": "account_workos_example",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "properties": {
+    "connections": "3"
+  }
+}
+```
+
+## Worked bill
+
+For a full test month with no other billable usage, SSO costs (15 × $125.00) + (2 × $100.00) = $2,075.00. Three directories cost 3 × $125.00 = $375.00. The next invoice totals **$2,450.00** before tax.
+
+Confirm that [usage events were processed](/docs/event-ingestion/event-debugger) before period close. Inspect the invoice for that completed period to verify the usage and the **$2,450.00** amount.
+
+## Pricing sources
+
+- Published connection bands, production billing and annual credits option. [WorkOS pricing](https://workos.com/pricing).
+- Separate SSO and directory counts, graduated examples and no platform fee. [WorkOS connection cost worksheet](https://workos.com/blog/estimate-sso-scim-costs).
+- Current period usage becomes the next invoice. [WorkOS dashboard billing guide](https://workos.com/docs/dashboard/billing).
+
+Pricing checked on 2026-12-09.
+
+## Related guide
+
+[Configure tiered prices](/docs/product-catalogue/plans/pricing) to apply a graduated rate to each metered quantity.

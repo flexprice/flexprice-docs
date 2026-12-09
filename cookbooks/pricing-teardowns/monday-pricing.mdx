@@ -1,0 +1,134 @@
+---
+title: "Can Flexprice Handle monday.com's Pricing?"
+sidebarTitle: "monday.com Pricing"
+description: "Model monday.com's work management Basic annual 10-seat bucket in Flexprice"
+---
+
+monday.com sells work management in groups of seats. The price page displays a monthly equivalent, while yearly billing charges for the selected seat group for the year. The example uses Basic at the published USD price for 10 seats.
+
+<Frame caption="monday.com work management annual plan comparison from the official site, 2026-12-09. This guide models only work management Basic annual 10-seat bucket.">
+  <img src="/images/pricing-teardowns/monday/monday-plan-comparison-2026-12-09.png" alt="monday.com work management comparison with 10 seats and Yearly selected, showing Basic at $9 per seat per month and $90 monthly equivalent" />
+</Frame>
+
+[View the official pricing page](https://monday.com/pricing).
+
+This example covers one monday work management Basic subscription, billed yearly for the 10-seat bucket in USD.
+
+The worked bill excludes other monday.com products, promotional Standard and Pro pricing, extra AI credits, guest rules, taxes, and mid-term changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Subscription; Tiered pricing |
+| Industry | Work management software |
+| Buyer | Operations and project teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Purchased seat buckets; Full-year charge for the selected bucket |
+
+## What monday.com charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic yearly rate | $9 per seat per month at the displayed 10-seat option; $90 per month billed annually | Invoice $1,080.00 for one 10-seat annual bucket |
+| Bucket sizes | Paid plans start at 3 seats; a team of 6 selects 10 seats | Select a bucket that covers the active roster |
+| Viewer access | Basic includes unlimited free viewers | Exclude eligible viewers from this example's purchased seat capacity |
+| AI allowance | Basic card shows 1,000 AI credits per month | Track the credit allowance separately from the seat charge |
+
+## Design takeaways
+
+1. **Round the roster to a sold bucket.** Seven members need the same purchased capacity as ten. Put quantity ten on the price line so a single unused seat does not change the invoice. [Published terms](https://support.monday.com/hc/en-us/articles/4405633151634-Plans-and-pricing-for-monday-com).
+2. **Keep seats and viewers separate.** View-only access does not require another paid seat in the Basic offer. Count the chargeable roster when selecting a bucket and track viewer access as a plan feature. [Published terms](https://monday.com/pricing).
+
+## How monday.com's pricing maps to Flexprice
+
+| monday.com concept | Flexprice configuration |
+| --- | --- |
+| Basic annual price per purchased seat | Fixed annual price of $108.00 USD per purchased seat |
+| Invoice timing | Bill the annual charge in advance |
+
+At signup, map the active billable roster to the smallest offered group that covers it. For this example, select ten seats. Keep `quantity` at ten for this paid term even if seven members are active.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "monday.com work management Basic annual 10-seat bucket example",
+  "lookup_key": "monday_pricing_example",
+  "description": "one monday work management Basic subscription, billed yearly for the 10-seat bucket in USD"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+**Basic annual price per purchased seat**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_monday_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Basic annual price per purchased seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "108.00"
+}
+```
+
+Use a [line-item quantity override](/docs/subscriptions/plan-price-overrides) of ten to represent the selected bucket.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_monday_example",
+  "plan_id": "plan_monday_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_monday_basic_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_monday_basic_example",
+      "quantity": "10"
+    }
+  ]
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+Seven active members require the 10-seat bucket. The annual price per purchased seat is 12 × $9.00 = $108.00. The opening invoice has 10 × $108.00 = **$1,080.00** before tax.
+
+Verify the line quantity is 10 and the opening total is $1,080.00 for the correct service dates.
+
+## Pricing sources
+
+- Basic annual USD rate, seat selector, credits, and free viewers. [monday.com pricing](https://monday.com/pricing).
+- Seat bucket rules, billing term selection, and checkout payment. [monday.com plans and pricing support](https://support.monday.com/hc/en-us/articles/4405633151634-Plans-and-pricing-for-monday-com).
+
+Pricing checked on 2026-12-09.
+
+## Related guide
+
+[Override plan price quantities](/docs/subscriptions/plan-price-overrides) to set the purchased quantity on a subscription.

@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Auth0's Pricing?"
+sidebarTitle: "Auth0 Pricing"
+description: "Model Auth0's B2C Essentials monthly tier for 500 active users in Flexprice"
+---
+
+Auth0 sells authentication and authorization for customer-facing applications. Its B2C self-serve plans combine a feature set with a selected monthly active user (MAU) tier. This example models the $35 monthly Essentials tier for up to 500 MAUs.
+
+<Frame caption="Auth0 B2C monthly plan comparison from the official site, 2026-12-09. This guide models only B2C Essentials monthly tier for 500 active users.">
+  <img src="/images/pricing-teardowns/auth0/auth0-plan-comparison-2026-12-09.png" alt="Auth0 B2C monthly selector at 500 MAUs showing Free, $35 Essentials, $240 Professional, and Enterprise" />
+</Frame>
+
+[View the official pricing page](https://auth0.com/pricing).
+
+This example covers one new USD B2C Essentials subscription, billed monthly at the 500-MAU tier.
+
+The worked bill excludes add-ons, enterprise agreements, migration credits, taxes, and mid-period plan changes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Tiered pricing |
+| Industry | Customer identity and access management |
+| Buyer | Application developers and product teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly fee for a selected MAU tier; Feature limits vary by plan |
+
+## What Auth0 charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| B2C Essentials | $35/month for up to 500 MAUs; $70/month for up to 1,000 MAUs | Select the configured capacity tier at purchase |
+| B2C Professional | $240/month at the 500-MAU setting | Use a separate plan for a different feature set |
+| Active user | A non-employee who authenticates in a tenant during the month | Count distinct eligible user IDs per tenant and month |
+| Billing option | Choose monthly or annual billing when purchasing a self-serve plan | Use a monthly subscription for the worked offer |
+
+## Design takeaways
+
+1. **Price capacity in steps.** A forecast of 501 MAUs fits the published 1,000-user tier. Pick its $70 fee before checkout and keep the 500-user plan available for smaller projects. [Published terms](https://auth0.com/pricing.md).
+2. **Separate plan features from the user count.** Free displays up to 25,000 MAUs, while Essentials at 500 MAUs has additional features. Store feature access and the selected MAU limit separately so the larger allowance on Free does not imply the same feature access. [Published terms](https://auth0.com/pricing).
+
+## How Auth0's pricing maps to Flexprice
+
+| Auth0 concept | Flexprice configuration |
+| --- | --- |
+| Essentials 500-MAU monthly fee | Fixed monthly price of $35.00 USD per subscription |
+| Invoice timing | Bill the monthly charge in advance |
+| 500-MAU tier | Track distinct eligible users per tenant and month in the application |
+
+Choose the $35 price when the customer selects the 500-MAU tier. Track usage separately. Deduplicate successful external authentications by user ID within each tenant and month. A repeat sign-in by the same user does not increase the distinct-user count. Use the count to monitor the selected tier. This example does not apply a per-user overage or automate a tier change.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Auth0 B2C Essentials monthly tier for 500 active users example",
+  "lookup_key": "auth0_pricing_example",
+  "description": "one new USD B2C Essentials subscription, billed monthly at the 500-MAU tier"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Essentials 500-MAU monthly fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_auth0_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Essentials 500-MAU monthly fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "35.00"
+}
+```
+
+Use one subscription for the paying account and quantity one for the chosen capacity tier.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_auth0_example",
+  "plan_id": "plan_auth0_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_auth0_essentials_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+A customer selects Essentials at 500 MAUs and records 430 distinct eligible users during the month. The fixed monthly fee is 1 × $35.00 = **$35.00** before tax. Monthly user monitoring adds no usage line to the worked invoice.
+
+Verify that the opening invoice includes one monthly charge of $35.00 for the correct service dates.
+
+## Pricing sources
+
+- B2C monthly checkout options and feature comparison. [Auth0 pricing](https://auth0.com/pricing).
+- Exact MAU tier rates and active-user definition. [Auth0 published rate tables](https://auth0.com/pricing.md).
+- Purchase and start a self-serve monthly or annual plan. [Auth0 subscription management](https://auth0.com/docs/troubleshoot/customer-support/manage-subscriptions).
+
+Pricing checked on 2026-12-09.
+
+## Related guide
+
+[Configure plans and features](/docs/product-catalogue/plans/create) to combine a subscription tier and its feature access.
