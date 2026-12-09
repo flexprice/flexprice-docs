@@ -1,0 +1,36 @@
+---
+title: "Customer Deletion Requests"
+description: "Record a customer deletion request, suppress the customer, and track the request through the API"
+---
+
+Use a deletion request to record that a customer's data needs to be removed. Recording the request immediately suppresses the customer from ordinary customer reads. It does not erase customer data, delete usage events, or verify that an erasure is complete.
+
+These endpoints require a user with the `super_admin` role. A service account cannot call them.
+
+## Record a request
+
+Send the internal customer ID in the path. Omit `requested_via` to use `api`, or set it to `written` to record a request received in writing.
+
+```bash
+curl --request POST \
+  --url "https://us.api.flexprice.io/v1/customers/${CUSTOMER_ID}/deletion-request" \
+  --header "x-api-key: $FLEXPRICE_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{"requested_via":"written"}'
+```
+
+A new request returns `201 Created` with `state: "suppressed"`. Repeating the request for the same customer returns the existing record with `200 OK`, even though the customer is suppressed. The response gives the request ID, the internal `customer_id`, a `subject_ref`, timestamps, and category dispositions. It does not include the raw external customer ID. The customer record's category starts with a `pending` disposition.
+
+## Look up requests
+
+| Endpoint | Use it to |
+|----------|-----------|
+| `GET /v1/customers/{id}/deletion-request` | Look up a request by the internal customer ID |
+| `GET /v1/customers/external/{external_id}/deletion-request` | Look up a request by the external customer ID |
+| `GET /v1/customers/deletion-requests` | List requests in the current environment, with `limit` and `offset` |
+
+The list accepts filters including `states`, `customer_ids`, `subject_ref`, `start_time`, and `end_time`. Time filters apply to when the request was made.
+
+When an external ID contains `/`, encode the ID as one URL path segment. For example, use `/v1/customers/external/acme%2Fwest/deletion-request` for `acme/west`.
+
+To remove ingested usage for a closed period, use [Delete Usage Events](/docs/event-ingestion/deleting-events). That is a separate workflow.
