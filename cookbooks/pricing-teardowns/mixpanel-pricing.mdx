@@ -1,0 +1,133 @@
+---
+title: "Can Flexprice Handle Mixpanel's Pricing?"
+sidebarTitle: "Mixpanel Pricing"
+description: "Model Mixpanel's Growth monthly 1.5-million-event plan fee in Flexprice"
+---
+
+Mixpanel provides product analytics by collecting events such as purchases and feature interactions. Growth buyers select an event allowance across the whole organization. This example covers the published monthly fee for 1.5 million events.
+
+<Frame caption="Mixpanel plan comparison from the official site, 2026-12-10. This guide models only Growth monthly 1.5-million-event plan fee.">
+  <img src="/images/pricing-teardowns/mixpanel/mixpanel-plan-comparison-2026-12-10.png" alt="Mixpanel Free, Growth, and Enterprise cards comparing monthly event limits and available analytics features" />
+</Frame>
+
+<Frame caption="Mixpanel Growth monthly pricing calculator from the official site, 2026-12-10. This guide models only Growth monthly 1.5-million-event plan fee.">
+  <img src="/images/pricing-teardowns/mixpanel/mixpanel-growth-calculator-2026-12-10.png" alt="Mixpanel Growth price calculator with Monthly selected, showing $140 per month for 1.5 million events per month" />
+</Frame>
+
+[View the official pricing page](https://mixpanel.com/pricing/).
+
+This example covers one USD Growth organization on monthly billing with a purchased allowance of 1.5 million events.
+
+The worked bill excludes events above the purchased allowance, annual billing, session replay charges, experiments and flags pricing, add-ons, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Product analytics |
+| Buyer | Product and analytics teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Organization-wide monthly event allowance; Fixed monthly charge in advance; Overages outside the worked bill |
+
+## What Mixpanel charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Monthly Growth option | The pricing calculator lists $140/month for 1.5 million events on monthly billing | Use a fixed monthly charge of $140.00 for this option |
+| Organization-wide counting | Qualifying events are summed across projects. identity events and user-profile updates are excluded | Qualify events before aggregating them at the organization level |
+| Subscription charge | The card is charged at the beginning of the purchased month or year | Use advance invoicing for the modeled monthly plan fee |
+| Overage invoice | Growth bills excess events at the start of the next month at the plan's cost per event | Rate excess events separately if extending the example |
+
+## Design takeaways
+
+1. **Apply the allowance once across projects.** An organization with two projects sending 700,000 qualifying events each uses 1.4 million of its 1.5 million events. Use the organization as the billing customer so both projects draw from one allowance. [Published terms](https://docs.mixpanel.com/docs/pricing/billing).
+2. **Choose the volume package independently of the overage meter.** The calculator offers different prepaid volumes, and the billing docs tie overages to the purchased plan's rate. Store the package fee, allowance, and overage rate separately so each change can be verified. [Published terms](https://docs.mixpanel.com/docs/pricing/billing).
+
+## How Mixpanel's pricing maps to Flexprice
+
+| Mixpanel concept | Flexprice configuration |
+| --- | --- |
+| Growth monthly 1.5-million-event plan fee | Fixed monthly price of $140.00 USD per organization |
+| Invoice timing | Bill the monthly charge in advance |
+| 1,500,000 qualifying events per month | Record the purchased allowance separately from the fixed fee. This example configures the fee only. |
+
+Create one subscription for the organization. Use the fixed price for the purchased monthly allowance. If you add tracking or overage charges, first aggregate qualifying events across the organization's projects and confirm its rate in Plan Details & Billing.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Mixpanel Growth monthly 1.5-million-event plan fee example",
+  "lookup_key": "mixpanel_pricing_example",
+  "description": "one USD Growth organization on monthly billing with a purchased allowance of 1.5 million events"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Growth monthly 1.5-million-event plan fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mixpanel_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Growth monthly 1.5-million-event plan fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "140.00"
+}
+```
+
+Use quantity one for the organization. Track qualifying events and apply any purchased allowance separately.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_mixpanel_example",
+  "plan_id": "plan_mixpanel_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_mixpanel_growth_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+Two projects send 700,000 qualifying events each for a combined 1,400,000 in the month. The organization stays within its 1,500,000-event allowance. The opening invoice is 1 × $140.00 = **$140.00** before tax.
+
+Verify that the opening invoice includes one monthly charge of $140.00 for the correct service dates.
+
+## Pricing sources
+
+- Growth starting allowance and monthly calculator prices. [Mixpanel pricing](https://mixpanel.com/pricing/).
+- Monthly organization-level event count, exclusions, and plan-specific overage rate and invoice timing. [Mixpanel billing documentation](https://docs.mixpanel.com/docs/pricing/billing).
+
+Pricing checked on 2026-12-10.
+
+## Related guide
+
+[Configure fixed and usage-based prices](/docs/product-catalogue/plans/pricing) to keep the package fee and future overages on separate price lines.

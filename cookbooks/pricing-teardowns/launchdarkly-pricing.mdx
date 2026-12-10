@@ -1,0 +1,178 @@
+---
+title: "Can Flexprice Handle LaunchDarkly's Pricing?"
+sidebarTitle: "LaunchDarkly Pricing"
+description: "Model LaunchDarkly's Foundation monthly service connection overage in Flexprice"
+---
+
+LaunchDarkly lets software teams manage feature releases and experiments. Its Foundation pricing includes five service connections each month and charges for additional connection usage. The billable quantity comes from connection time across server-side SDK instances.
+
+<Frame caption="LaunchDarkly plan comparison and monthly rates from the official site, 2026-12-10. This guide models only Foundation monthly service connection overage.">
+  <img src="/images/pricing-teardowns/launchdarkly/launchdarkly-foundation-rates-2026-12-10.png" alt="LaunchDarkly Developer, Foundation, and Enterprise cards with expanded limits and the Foundation monthly rate of $12 after five service connections" />
+</Frame>
+
+[View the official pricing page](https://launchdarkly.com/pricing/).
+
+This example covers the USD monthly Foundation service-connection line for one account on standard published rates.
+
+The worked bill excludes client-side MAUs, other meters, annual billing, custom commitments, serverless sampling, trial usage, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Feature management and release engineering |
+| Buyer | Software engineering and platform teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Five monthly service connections included; Connection time normalized to a monthly quantity; Monthly overages billed in arrears |
+
+## What LaunchDarkly charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Foundation monthly rate | Five service connections included. $12 for each additional monthly connection on monthly billing | Use a zero-cost tier through five, then $12 per connection |
+| Metered input | One server-side SDK instance connected to one environment is measured by time. pre-production also counts | Sum eligible connection minutes over all instances and environments |
+| Normalization | Divide total connection minutes by the 43,800 minutes LaunchDarkly assumes per month. Partial connections can combine. | Divide total minutes by 43,800 before rating |
+| Invoice timing | Self-serve customers are billed for prior-month overages at the beginning of the next month | Invoice the modeled overage monthly in arrears |
+
+## Design takeaways
+
+1. **Aggregate before normalizing.** Two connections of 21,900 minutes each add up to one service connection. Sum measured time across SDK instances before converting it to connection units. [Published terms](https://launchdarkly.com/docs/home/account/service-connections).
+2. **Keep the entitlement at the paying account.** Production and pre-production connection time draw from the same account entitlement. Apply the free tier once to the account total, even when the account has multiple environments. [Published terms](https://launchdarkly.com/docs/home/account/service-connections).
+
+## How LaunchDarkly's pricing maps to Flexprice
+
+| LaunchDarkly concept | Flexprice configuration |
+| --- | --- |
+| Foundation service connections | Monthly SUM meter on `connections` for `launchdarkly_foundation_connections`, with a graduated price in arrears |
+| Invoice timing | Monthly bill for the completed period |
+
+Measure connection time outside Flexprice using LaunchDarkly's definition and convert the account total to service connections. The worked test uses exactly 306,600 connection minutes, which divides evenly into seven connections. Keep fractional values in a production rating implementation and validate its precision before billing them.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "LaunchDarkly Foundation monthly service connection overage example",
+  "lookup_key": "launchdarkly_pricing_example",
+  "description": "the USD monthly Foundation service-connection line for one account on standard published rates"
+}
+```
+
+### Metered feature
+
+Create the [metered feature](/docs/product-catalogue/features/linking-to-plans) with `POST /features`.
+
+**Foundation service connections**
+
+```json
+{
+  "name": "Foundation service connections",
+  "lookup_key": "launchdarkly_foundation_connections_connections",
+  "type": "metered",
+  "meter": {
+    "name": "Foundation service connections",
+    "event_name": "launchdarkly_foundation_connections",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "connections"
+    }
+  }
+}
+```
+
+### Usage price
+
+Use `POST /prices` to create the monthly [graduated usage price](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the meter ID returned for the corresponding feature. Set the price and subscription to start at midnight UTC on the first day of the same upcoming test month. The requests below use January 2027.
+
+Use the published monthly rate of $12.00 per connection above five. The example assumes the account has no additional prepaid service-connection entitlement.
+
+**Foundation service connections**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_launchdarkly_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Foundation service connections",
+  "type": "USAGE",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "invoice_cadence": "ARREAR",
+  "meter_id": "meter_launchdarkly_connections_example",
+  "tiers": [
+    {
+      "up_to": 5,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "12.00"
+    }
+  ],
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Test subscription and usage
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the period-end invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) before creating an active subscription. Use the customer response's `id` as `customer_id` and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_launchdarkly_example",
+  "plan_id": "plan_launchdarkly_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_launchdarkly_connections_example"
+  ],
+  "collection_method": "send_invoice",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+After the test period starts, send the sample usage through `POST /events`. Replace the example `external_customer_id` with the `external_id` of the customer on the subscription. Send the sample aggregate on its event date as the complete test quantity. For a live integration, send only nonoverlapping usage intervals within the billing period. Keep each event ID with its original timestamp and reuse both on retry. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Foundation service connections**
+
+```json
+{
+  "event_name": "launchdarkly_foundation_connections",
+  "event_id": "evt_launchdarkly_connections_example",
+  "external_customer_id": "account_launchdarkly_example",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "properties": {
+    "connections": "7"
+  }
+}
+```
+
+## Worked bill
+
+The test account records 306,600 eligible connection minutes, or 306,600 ÷ 43,800 = 7 service connections. The first five are included. The next invoice contains (7 − 5) × $12.00 = **$24.00** before tax.
+
+Confirm that [usage events were processed](/docs/event-ingestion/event-debugger) before period close. Inspect the invoice for that completed period to verify the usage and the **$24.00** amount.
+
+## Pricing sources
+
+- Foundation included connection quantity and monthly additional rate. [LaunchDarkly pricing](https://launchdarkly.com/pricing/).
+- Connection definition, 43,800-minute denominator, and staging usage. [LaunchDarkly service connections](https://launchdarkly.com/docs/home/account/service-connections).
+- Prior-month self-serve usage settled at the beginning of the next month. [LaunchDarkly billing calculation](https://launchdarkly.com/docs/home/account/calculating-billing).
+
+Pricing checked on 2026-12-10.
+
+## Related guide
+
+[Configure graduated usage pricing](/docs/product-catalogue/plans/pricing) to combine an included quantity with a paid tier.
