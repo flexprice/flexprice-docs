@@ -14,13 +14,13 @@ description: "Configure billing relationships at the subscription level so you c
 </Note>
 
 <Tip>
-  **Customer = identity, Subscription = contract, Hierarchy = subscription
+  **Customer = identity, Hierarchy = subscription
   configuration**
 </Tip>
 
 ## Overview
 
-**Customer Hierarchy** lets you configure billing relationships on each subscription, such as a parent company that pays for its subsidiaries or a reseller that pays for its customers. Flexprice keeps **customers** flat (no parent fields on customer records). All hierarchy behavior lives on the **subscription**, so you can mix models per contract without restructuring customer data.
+**Customer Hierarchy** lets you configure billing relationships on each subscription, such as a parent company that pays for its subsidiaries or a reseller that pays for its customers. Flexprice keeps **customers** flat (no parent fields on customer records). All hierarchy behavior lives on the **subscription**, so you can mix models per subscription without restructuring customer data.
 
 With Customer Hierarchy you can:
 
@@ -63,7 +63,7 @@ Customers remain flat entities. There are no parent fields on a customer record;
   **Key design principles (consolidated mode)** Hierarchy lives at the
   **subscription** layer, not on customer records. That gives you **clear
   billing ownership**, **centralized wallet management**, and **scalable
-  multi-tenant usage tracking** on a single parent contract. The tradeoff:
+  multi-tenant usage tracking** on a single parent subscription. The tradeoff:
   **child-level isolation is logical** (you can still break out analytics per
   child), **not financial**. Children with only inherited subscriptions are not
   separate billing entities for usage summary, wallet balance, or invoices.
@@ -87,7 +87,7 @@ flowchart TB
   end
   subgraph usagePath [Usage_ingestion]
     D[Events_ingested_for_child_customers]
-    E[Rolled_up_to_parent_contract]
+    E[Rolled_up_to_parent_subscription]
     D --> E
   end
   subgraph invoices [Invoice_generation]
@@ -102,34 +102,36 @@ flowchart TB
 
 ### Dashboard: inherited customers
 
-In the dashboard, subscriptions are called **contracts**. You link child customers in the **Billing** step of a new contract: the **Customer hierarchy** card has an **Inherited customers** field where you add each child.
+You link child customers in the **Billing** step of a new subscription: the **Customer hierarchy** card has an **Inherited customers** field where you add each child.
 
 <Frame>
-  ![Customer hierarchy card on the Billing step of a new contract, with two inherited customers](/images/docs/customer-hierarchy/contract-inherited-customers.png)
+  ![Customer hierarchy card on the Billing step of a new subscription, with two inherited customers](/images/docs/customer-hierarchy/contract-inherited-customers.png)
 </Frame>
 
-The picker lists customers by name, but it only shows customers that have an external ID. A customer that already has a contract of its own, or already inherits another customer's contract, is listed greyed out and cannot be picked.
+The picker lists customers by name, but it only shows customers that have an external ID. A customer that already has a subscription of its own, or already inherits another customer's subscription, is listed greyed out and cannot be picked.
 
 The full steps are in [Step 2: Create the parent subscription](#step-2-create-the-parent-subscription) below.
 
-### Existing contract hierarchy
+<div id="existing-contract-hierarchy" className="legacy-heading-anchor" />
 
-Open a contract and select **Information** to view the **Contract hierarchy** table. It links to the contract's parent or inherited child contracts.
+### Existing subscription hierarchy
 
-With subscription write access, you can use **Change parent** on an editable standalone contract with no inherited children. Choose an active parent contract to link it. The linked contract continues to bill as a standalone contract. To add it to an invoice group, first clear the link by choosing **No parent**, then use the [grouped invoicing workflow](/docs/subscriptions/billing-workflows/grouped-invoicing#post-creation-changes).
+Open a subscription and select **Information** to view the **Subscription hierarchy** table. It links to the subscription's parent or inherited child subscriptions.
 
-Inherited contracts are read-only. Make changes on their parent contract.
+With subscription write access, you can use **Change parent** on an editable standalone subscription with no inherited children. Choose an active parent subscription to link it. The linked subscription continues to bill as a standalone subscription. To add it to an invoice group, first clear the link by choosing **No parent**, then use the [grouped invoicing workflow](/docs/subscriptions/billing-workflows/grouped-invoicing#post-creation-changes).
 
-For an editable contract, **Add inherited customer** is available only when the contract has no parent, is not inherited, and has no invoicing customer. You can select only customers with an external ID that are not already linked to the contract or blocked by another contract relationship.
+Inherited subscriptions are read-only. Make changes on their parent subscription.
 
-On a customer's **Contracts** tab, use the **Relationship column** toggle to show each contract's hierarchy role.
+For an editable subscription, **Add inherited customer** is available only when the subscription has no parent, is not inherited, and has no invoicing customer. You can select only customers with an external ID that are not already linked to the subscription or blocked by another subscription relationship.
+
+In the **Subscriptions** card on a customer's **Overview** tab, use the **Relationship column** toggle to show each subscription's hierarchy role.
 
 ## Usage tracking behavior (inherited subscriptions)
 
 For **consolidated subscription** setups only (not delegated payer):
 
 - **Usage for billing** is tracked at the **parent** subscription. Inherited children do **not** keep a separate billing usage ledger.
-- [**Get customer usage summary**](/api-reference/customers/get-customer-usage-summary) (`getCustomerUsageSummary`, `GET /customers/usage`) for a **child** customer that only has an **inherited** subscription returns **no billable usage** on that child. Usage is attributed to the **parent** contract.
+- [**Get customer usage summary**](/api-reference/customers/get-customer-usage-summary) (`getCustomerUsageSummary`, `GET /customers/usage`) for a **child** customer that only has an **inherited** subscription returns **no billable usage** on that child. Usage is attributed to the **parent** subscription.
 - [**Get wallet balance**](/api-reference/wallets/get-wallet-balance) (`getWalletBalance`, `GET /wallets/{id}/balance/real-time`) does **not** represent an independent prepaid balance for inherited-only children. Query the **parent** customer's wallet for consolidated billing state.
 
 <Warning>
@@ -172,7 +174,7 @@ In **consolidated subscription** mode:
 
 ## Consolidated subscription
 
-Use this when **one plan** covers multiple customers and you want **one invoice** to the parent (usage roll-up on a single contract).
+Use this when **one plan** covers multiple customers and you want **one invoice** to the parent (usage roll-up on a single subscription).
 
 Flexprice implements this with a **parent** subscription plus **inherited** skeleton subscriptions for each child. Inherited subscriptions have no line items of their own; usage from child customers is matched and aggregated through the parent.
 
@@ -186,14 +188,14 @@ Create the parent customer and each child customer through the Dashboard or API.
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Go to **Contracts** and click **New contract**
-    2. In the **Contract** step, select the **parent customer** and choose a plan
+    1. Go to **Subscriptions** and click **New subscription**
+    2. In the **Subscription** step, select the **parent customer** and choose a plan
     3. Click **Next** until you reach the **Billing** step
     4. In the **Customer hierarchy** card, keep **Billing customer** on **Same customer**, then add each child customer in **Inherited customers**
-    5. Click **Next**, review the contract, and click **Create contract**
+    5. Click **Next**, review the subscription, and click **Create subscription**
 
     <Frame>
-      ![Customer hierarchy card on the Billing step of a new contract, with two inherited customers](/images/docs/customer-hierarchy/contract-inherited-customers.png)
+      ![Customer hierarchy card on the Billing step of a new subscription, with two inherited customers](/images/docs/customer-hierarchy/contract-inherited-customers.png)
     </Frame>
 
   </Tab>
@@ -244,12 +246,12 @@ Create the subscription owner (child) and the billing customer separately. Neith
 
 <Tabs>
   <Tab title="Dashboard">
-    1. Go to **Contracts** and click **New contract**
-    2. In the **Contract** step, select the **child customer** as the contract owner and choose a plan
+    1. Go to **Subscriptions** and click **New subscription**
+    2. In the **Subscription** step, select the **child customer** as the subscription owner and choose a plan
     3. Click **Next** until you reach the **Billing** step
     4. In the **Customer hierarchy** card, set **Billing customer** to **Another customer**
     5. In **Invoiced to**, pick the delegated payer (the customer who will receive the invoice)
-    6. Click **Next**, review the contract, and click **Create contract**
+    6. Click **Next**, review the subscription, and click **Create subscription**
 
     <Frame>
       ![Customer hierarchy card with Another customer selected and a customer in Invoiced to](/images/docs/customer-hierarchy/contract-invoiced-to.png)

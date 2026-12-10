@@ -240,13 +240,10 @@ Select how frequently exports should run, **Hourly** or **Daily**:
 | Interval   | Frequency                      | Cron Schedule | Best For                                     |
 | ---------- | ------------------------------ | ------------- | -------------------------------------------- |
 | **hourly** | Every hour at :15 minutes past | `15 * * * *`  | Real-time data needs, high-frequency updates |
-| **daily**  | Every day at 00:15 AM          | `15 0 * * *`  | Standard backups, daily reporting            |
+| **daily**  | Every day at 00:15 UTC         | `15 0 * * *`  | Standard backups, daily reporting            |
 
 <Info>
-**Why the 15-minute buffer?**
-
-Scheduled exports include a 15-minute buffer after the interval boundary to ensure all data has been ingested and processed. For example, an hourly export scheduled at 10:15 AM will export data from 9:00 AM to 10:00 AM.
-
+  These are the default run times for hourly and daily exports without a custom schedule. For example, the default hourly run at 10:15 UTC exports from 09:00 to 10:00 UTC. For other intervals or a different run time, [set the schedule through the API](#schedules-and-destinations).
 </Info>
 
 **4. S3 Configuration** (Required)
@@ -376,7 +373,7 @@ Manual Export allows you to trigger an immediate export without waiting for the 
 
 ### How to Trigger a Manual Export
 
-On the export details page, click **Run now**. Choose **The current interval** (what the next scheduled run would write) or **A custom window** (re-export a past range), then click **Run export**.
+On the export details page, click **Run now**. Choose **The current interval** to use the default on-demand window, or **A custom window** to set a date range, then click **Run export**.
 
 <Frame>
   ![Run export now dialog with The current interval and A custom window](/images/docs/data-exports/amazon-s3/force-run-modal.png)
@@ -384,7 +381,7 @@ On the export details page, click **Run now**. Choose **The current interval** (
 
 #### Option 1: Automatic Time Range (Default)
 
-Trigger a manual export without specifying time ranges. The system automatically calculates the export window based on the task's interval:
+For an hourly or daily export without an explicit schedule, an on-demand run without dates uses the current interval:
 
 **Example - Hourly Task:**
 
@@ -399,7 +396,7 @@ Trigger a manual export without specifying time ranges. The system automatically
 **API Request:**
 
 ```bash
-POST /api/v1/tasks/scheduled/{task_id}/run
+POST /v1/tasks/scheduled/{task_id}/run
 ```
 
 **Response:**
@@ -407,12 +404,14 @@ POST /api/v1/tasks/scheduled/{task_id}/run
 ```json
 {
   "workflow_id": "task_export_01HK8DBMBN87CY36DEFY62PEXBT",
-  "message": "Manual export triggered successfully",
+  "message": "Force run triggered successfully",
   "start_time": "2025-10-16T10:00:00Z",
   "end_time": "2025-10-16T11:00:00Z",
-  "mode": "manual"
+  "mode": "force run"
 }
 ```
+
+For a task with an explicit schedule, the run uses the previous full period. For a `manual` task, it uses the previous UTC day. In both cases, the response omits `start_time` and `end_time` when you do not supply a window.
 
 #### Option 2: Custom Time Range
 
@@ -421,12 +420,12 @@ Specify exact start and end times for the export:
 **API Request:**
 
 ```bash
-POST /api/v1/tasks/scheduled/{task_id}/run
+POST /v1/tasks/scheduled/{task_id}/run
 Content-Type: application/json
 
 {
   "start_time": "2025-10-01T00:00:00Z",
-  "end_time": "2025-10-15T23:59:59Z"
+  "end_time": "2025-10-16T00:00:00Z"
 }
 ```
 
@@ -435,25 +434,23 @@ Content-Type: application/json
 ```json
 {
   "workflow_id": "task_export_01HK8DBMBN87CY36DEFY62PEXBT",
-  "message": "Manual export triggered successfully",
+  "message": "Force run triggered successfully",
   "start_time": "2025-10-01T00:00:00Z",
-  "end_time": "2025-10-15T23:59:59Z",
+  "end_time": "2025-10-16T00:00:00Z",
   "mode": "custom"
 }
 ```
 
 <Warning>
-  Custom time ranges must be valid timestamps in RFC3339 format (ISO 8601). The
-  end time must be after the start time.
+  Use RFC3339 timestamps. The end must be after the start and is exclusive. Turn on a paused scheduled export before running it. Tasks with the `manual` interval can run without being enabled.
 </Warning>
 
 ### Manual Export Behavior
 
-- **Independent Execution**: Manual exports don't affect the regular schedule
-- **Parallel Execution**: Can run alongside scheduled exports
-- **Tracked Separately**: Appears in the Runs tab with "manual" or "custom" mode
-- **Same Configuration**: Uses the same S3 settings as the scheduled task
-- **Immediate Processing**: Starts execution within seconds
+* **Independent Execution**: Manual exports don't affect the regular schedule
+* **Parallel Execution**: Can run alongside scheduled exports
+* **Tracked Separately**: Appears in the Runs tab. The API reports the mode as `force run` or `custom`
+* **Same Configuration**: Uses the same S3 settings as the scheduled task
 
 ## Runs Tab - Execution History
 
@@ -653,23 +650,58 @@ Configure S3 lifecycle policies to automatically archive or delete old exports:
 
 ## API Reference
 
+### Schedules and destinations
+
+The API accepts `hourly`, `daily`, `weekly`, `monthly`, and `manual`. Older exports can still report a retired interval such as `15MIN`, `30MIN`, or `custom`; you cannot create an export with those intervals.
+
+* `weekly` requires a schedule with `day_of_week` (Sunday is 0). It exports the previous full ISO week, Monday to Monday, regardless of the run day.
+* `monthly` requires a schedule with `day_of_month` from 1 to 28. It exports the previous calendar month.
+* `hourly` and `daily` accept an optional schedule. `manual` does not accept one.
+
+Set `schedule.timezone` to an IANA timezone when sending a schedule. For daily, weekly, and monthly exports, choose a local time that daylight saving does not skip or repeat. After an export has a completed run, create a new export if you need to change the timezone.
+
+Omit `connection_id` to export to Flexprice-managed storage without creating a connection. Supply `job_config` when you provide a connection. Without one, `job_config` can only contain `compression` and `export_metadata_fields`, where the source supports them.
+
+### Schedule a report or saved view
+
+Use `entity_type: "report"` with `source_config.report_key` and `source_config.report_params`. For a saved view, use `entity_type: "analytics_view"` with `source_config.view_id` instead. You need analytics read access in addition to export permissions. The source cannot be changed after creation.
+
+```bash
+curl --request POST \
+  --url https://us.api.flexprice.io/v1/tasks/scheduled \
+  --header "x-api-key: $FLEXPRICE_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "Daily checkout conversion",
+    "entity_type": "report",
+    "interval": "daily",
+    "enabled": true,
+    "schedule": {"hour":2,"minute":0,"timezone":"Etc/UTC"},
+    "source_config": {
+      "report_key": "checkout_conversion_rate",
+      "report_params": {"shape":"timeseries","grain":"day"}
+    }
+  }'
+```
+
+Report and saved-view exports support daily, weekly, monthly, and manual intervals. A schedule is required except for manual exports. The schedule's timezone controls when the run starts, but the export uses the previous full period in UTC. For example, to export November on December 1 in Asia/Kolkata, schedule the run for 05:30 or later so it starts after November ends in UTC. For a custom run, send midnight UTC bounds with an exclusive end. For reports, use a time-series grain no coarser than the interval. Neither source accepts `export_metadata_fields`.
+
 ### Create Scheduled Task
 
 ```bash
-POST /api/v1/tasks/scheduled
+POST /v1/tasks/scheduled
 Content-Type: application/json
 x-api-key: {api_key}
 
 {
   "connection_id": "conn_01HK8DBMBN87CY36DEFY62PEXBT",
-  "entity_type": "invoice",  // Options: "invoice", "events", "credit_topups", "credit_usage"
+  "entity_type": "invoice",
   "interval": "daily",
   "enabled": true,
   "job_config": {
     "bucket": "flexprice-exports",
     "region": "us-west-2",
     "key_prefix": "invoices/",
-    "endpoint_url": "",  // Optional: Custom S3-compatible endpoint
     "compression": "gzip",
     "encryption": "AES256"
   }
@@ -679,7 +711,7 @@ x-api-key: {api_key}
 ### Update Scheduled Task
 
 ```bash
-PATCH /api/v1/tasks/scheduled/{task_id}
+PUT /v1/tasks/scheduled/{task_id}
 Content-Type: application/json
 x-api-key: {api_key}
 
@@ -691,27 +723,27 @@ x-api-key: {api_key}
 ### Trigger Manual Export
 
 ```bash
-POST /api/v1/tasks/scheduled/{task_id}/run
+POST /v1/tasks/scheduled/{task_id}/run
 Content-Type: application/json
 x-api-key: {api_key}
 
 {
   "start_time": "2025-10-01T00:00:00Z",
-  "end_time": "2025-10-15T23:59:59Z"
+  "end_time": "2025-10-16T00:00:00Z"
 }
 ```
 
 ### List Scheduled Tasks
 
 ```bash
-GET /api/v1/tasks/scheduled?entity_type=invoice&status=published
+GET /v1/tasks/scheduled?entity_type=invoice&status=published
 x-api-key: {api_key}
 ```
 
 ### Get Task Execution History
 
 ```bash
-GET /api/v1/tasks?scheduled_task_id={task_id}&task_type=EXPORT
+GET /v1/tasks?scheduled_task_id={task_id}&task_type=EXPORT
 x-api-key: {api_key}
 ```
 
