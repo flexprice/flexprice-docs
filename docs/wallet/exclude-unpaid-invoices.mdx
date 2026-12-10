@@ -1,0 +1,99 @@
+---
+title: "Exclude Unpaid Invoices from Ongoing Balance"
+description: "Keep unpaid invoices from reducing every wallet's Ongoing Balance in an environment, while the invoices stay open and collectible."
+---
+
+By default, a wallet's [Ongoing Balance](/docs/wallet/balance-types#ongoing-balance) subtracts unpaid invoice amounts. That is the right default when unpaid invoices are meant to be paid from the wallet, but it hurts when you collect them some other way: a customer with a large invoice awaiting a bank transfer sees their balance collapse, low-balance alerts fire, auto top-up kicks in, and entitlement checks start refusing usage they have already paid for in credits. One environment setting takes unpaid invoices out of the Ongoing Balance for every wallet, without touching the invoices themselves.
+
+## How It Works
+
+When the setting is on:
+
+- **Ongoing Balance:** starts from the wallet's Current Balance and subtracts only current-period usage. Unpaid invoice amounts are no longer subtracted.
+- **Every wallet in the environment:** the setting is read each time a balance is computed, so it applies to existing wallets and new ones alike, with no per-wallet change.
+- **Everything that reads Ongoing Balance:** [low balance alerts](/docs/wallet/low-balance-alert), [auto top-up](/docs/wallet/auto-top-up), balance webhooks, entitlement checks and the customer portal all see the same, adjusted number.
+
+## Setting Up
+
+### Via Dashboard
+
+Go to **Settings > Wallets > Real-time balance**, turn on **Exclude unpaid invoices**, and click **Save changes**.
+
+<Frame>
+  <img src="/images/docs/wallet/exclude-unpaid-invoices.png" alt="Real-time balance tab in wallet settings with the Exclude unpaid invoices switch turned on" style={{ borderRadius: '0.5rem' }} />
+</Frame>
+
+To count unpaid invoices again, turn the switch off and save, or click **Reset to defaults**.
+
+### Via API
+
+The setting is stored under the `wallet_balance_config` key for the environment:
+
+```bash cURL
+curl --request PUT \
+  --url https://api.cloud.flexprice.io/v1/settings/wallet_balance_config \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <api-key>' \
+  --data '{
+  "value": {
+    "exclude_invoiced_overdraft_amount": true
+  }
+}'
+```
+
+Send `false` to restore the default calculation. To read the current value:
+
+```bash cURL
+curl --request GET \
+  --url https://api.cloud.flexprice.io/v1/settings/wallet_balance_config \
+  --header 'x-api-key: <api-key>'
+```
+
+## What Stays the Same
+
+- **Invoices:** unpaid invoices keep their status, due date and amount. They stay open and collectible through your usual payment flow, and the setting never pays or voids them.
+- **Current Balance:** settled credits are unaffected.
+- **Current-period usage:** usage in the active billing period still reduces Ongoing Balance as it is ingested.
+- **Balance response:** the [wallet balance API](/api-reference/wallets/get-wallet-balance) still reports unpaid invoices separately in `unpaid_invoices_amount`, so you can show the outstanding amount next to the balance.
+
+## Example
+
+A wallet holds 500 credits, the customer has used 120 credits in the current period, and an earlier invoice of 300 is unpaid.
+
+| | Setting off (default) | Setting on |
+|--|--|--|
+| Current Balance | 500 | 500 |
+| Current-period usage | 120 | 120 |
+| Unpaid invoices (`unpaid_invoices_amount`) | 300 | 300 |
+| **Ongoing Balance** (`real_time_balance`) | **80** | **380** |
+
+With a low balance alert at 100, the default calculation fires an alert on this wallet. With the setting on, it does not, and the 300 invoice is still collected separately.
+
+## Limitations
+
+- The setting applies to the whole environment. It cannot be turned on for individual wallets or customers.
+- It changes only how Ongoing Balance is calculated. To stop unpaid invoices from cancelling subscriptions, see the [Subscription Configuration](/docs/settings/settings) setting.
+
+<Warning>
+  Low balance alerts and auto top-up react to the new number as soon as the setting changes. Turning it on can recover wallets that were alerting; turning it off can push wallets with unpaid invoices below their thresholds and trigger top-ups.
+</Warning>
+
+## Related Articles
+
+<CardGroup cols={2}>
+  <Card icon="scale-balanced" href="/docs/wallet/balance-types" title="Wallet Balance Types">
+    How Current Balance and Ongoing Balance differ and which one each feature reads.
+  </Card>
+  <Card icon="bell" href="/docs/wallet/low-balance-alert" title="Low Balance Alert">
+    Get notified when Ongoing Balance drops below a threshold.
+  </Card>
+  <Card icon="arrows-rotate" href="/docs/wallet/auto-top-up" title="Auto Top-Up">
+    Refill wallets automatically when Ongoing Balance runs low.
+  </Card>
+  <Card icon="gear" href="/docs/settings/settings" title="Settings">
+    Environment-level billing and wallet settings.
+  </Card>
+</CardGroup>
+
+**API References**
+- [Get Wallet Balance](/api-reference/wallets/get-wallet-balance)
