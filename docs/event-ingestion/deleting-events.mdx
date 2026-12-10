@@ -5,7 +5,7 @@ description: "Permanently remove ingested events and the usage they produced for
 
 Deleting removes usage events and the metered usage behind them. It is permanent: the events are gone from Flexprice and nothing restores them. Use it when usage was ingested that should never have existed, such as a misconfigured integration sending another customer's traffic, or a load test that ran against production keys.
 
-The endpoint is [Delete events](/api-reference/events/delete-events) (`POST /v1/events/delete`).
+Submit a deletion with `POST /v1/events/delete`, then check its status before resending usage. The request is asynchronous.
 
 <Warning>
   Deleting events does not change a bill that already exists. A finalized invoice keeps its line items whether or not the usage behind them still exists, and Flexprice refuses to delete a period that a finalized invoice covers.
@@ -15,7 +15,7 @@ The endpoint is [Delete events](/api-reference/events/delete-events) (`POST /v1/
 
 - **Wrong data was ingested.** A bad integration, a replayed queue, or a test harness sent events that do not represent real usage.
 - **A customer's data must be erased.** A request that has to remove the raw usage, not just stop billing for it.
-- **Usage landed on the wrong customer.** Delete it, then send it again with the correct `external_customer_id`.
+* **Usage landed on the wrong customer.** Wait for deletion to complete, then send the usage again with the correct `external_customer_id`.
 
 ## When not to use it
 
@@ -41,14 +41,7 @@ curl --request POST \
   }'
 ```
 
-```json
-{
-  "deleted_events": 4312,
-  "deleted_meter_usage_rows": 5108
-}
-```
-
-A request that matches no events returns `200` with zero counts.
+A `202 Accepted` response returns `request_id`, not deletion counts. A scheduled run picks up queued requests every 30 minutes. Other requests can delay pickup.
 
 ### Request fields
 
@@ -71,25 +64,43 @@ Without `feature_ids` or `event_ids`, every event for those customers in that pe
 | Rule | Why |
 |------|-----|
 | `period_end` must be in the past | Deleting a period that is still receiving traffic would hold the customer's live ingestion |
+| Both timestamps must be whole seconds | Fractional seconds are rejected |
 | The period is at most one month | Bounds how much a single request can remove |
 | `event_ids` cannot be combined with `feature_ids` | Narrow by one or the other |
 | `event_ids` requires exactly one customer | Event ids are not scoped to a customer |
 
 ## What Flexprice refuses
 
-A refused request deletes nothing and records nothing.
+A request refused at submission does not queue a deletion. Flexprice also refuses requests on replicated ClickHouse deployments.
 
 | Refusal | Meaning |
 |---------|---------|
 | `FINALIZED_INVOICE_EXISTS` | A finalized invoice overlaps the period. Naming `feature_ids` narrows this check to the subscriptions that bill those features. Voiding the invoice first lets the deletion through, so read [the warning on voiding](/docs/event-ingestion/backfill) before you do |
-| `MULTIPLE_METERS_PER_EVENT` | Only when `feature_ids` is set. A matched event also feeds a meter the request did not name, so deleting it would silently remove usage you did not ask about. Name every feature those events feed, or delete by `event_ids` |
-| `DELETION_IN_PROGRESS` | Another deletion is already running for one of these customers. Wait for it to finish |
+| Deletion already in progress | Check the existing request's status before submitting another deletion for that customer |
 | `MARKETPLACE_CUSTOMER` | The customer reports usage through AWS, GCP, or Azure Marketplace, where it has already been billed outside Flexprice |
-| `TOO_MANY_EVENTS` | The period resolved to more than 1,000,000 events. Split it into smaller periods |
+| Manually edited draft invoice | Flexprice does not overwrite manual edits when it recomputes a draft. Review the draft before proceeding |
+
+## Check the status and retry
+
+```bash
+curl --request GET \
+  --url "https://us.api.flexprice.io/v1/events/delete/${REQUEST_ID}" \
+  --header "x-api-key: $FLEXPRICE_API_KEY"
+```
+
+| Status | What to do |
+|--------|------------|
+| `DELETING` | Keep polling. `step: "WAITING"` means the request has not started. If `last_error` is present, the schedule skips the request until you retry it |
+| `COMPLETED` | Read `deleted_events` and `deleted_meter_usage_rows`. A request that matched no events can complete with zero counts |
+| `FAILED` | Read `failure_reason` and correct the scope before submitting a new request |
+
+The two counts are `null` until the deletes have run. A terminal failure with `TOO_MANY_EVENTS` means the request matched more than 1,000,000 events. Split it into smaller periods. `MULTIPLE_METERS_PER_EVENT` means a matched event feeds a meter outside the scope. Name every feature those events feed or narrow by `event_ids`.
+
+To requeue a `DELETING` request with a `last_error`, send `POST /v1/events/delete/{request_id}/retry`. A `202` clears the error and makes the request eligible for a later scheduled run. If it returns `409`, the request is already queued: poll instead of resubmitting. Requests that predate retry support close automatically after an hour; submit a new deletion after that.
 
 ## While a deletion runs
 
-The request stays open until the deletion finishes. It takes at least 30 seconds, and longer as the number of events grows.
+These restrictions apply while the request is queued or running:
 
 - **Ingestion is refused for that customer, in that period only.** A backdated event whose `timestamp` falls inside the window gets `409`, and a bulk request carrying one is refused. Part of that batch may already have been accepted, so retry the whole batch once the deletion finishes: the events that got through collapse into themselves as long as you set `event_id` and `timestamp`. The same customer keeps ingesting everything outside the period, and other customers are unaffected.
 - **Invoices overlapping that period are held in draft.** Finalizing one, or paying one in full, is refused with `409` until the deletion closes. Scheduled finalization skips the invoice and picks it up afterwards.
@@ -99,14 +110,6 @@ The request stays open until the deletion finishes. It takes at least 30 seconds
   **Deleted events can be sent again.** Flexprice normally collapses a resent `event_id` into the stored original, but deletion removes that original, so re-sending the same `event_id` and `timestamp` counts as new usage.
 </Info>
 
-<CardGroup cols={2}>
-  <Card title="Delete events API reference" icon="code" href="/api-reference/events/delete-events">
-    Full request and response schema for `POST /v1/events/delete`.
-  </Card>
-  <Card title="Backfill Past Usage" icon="clock-rotate-left" href="/docs/event-ingestion/backfill">
-    Loading historical usage, and how it reaches draft and finalized invoices.
-  </Card>
-  <Card title="Idempotency and Deduplication" icon="clone" href="/docs/event-ingestion/idempotency">
-    How Flexprice recognizes a copy of an event, and how to make retries safe.
-  </Card>
-</CardGroup>
+<Card title="Backfill Past Usage" icon="clock-rotate-left" href="/docs/event-ingestion/backfill" horizontal={true} />
+
+<Card title="Idempotency and Deduplication" icon="clone" href="/docs/event-ingestion/idempotency" horizontal={true} />
