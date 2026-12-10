@@ -42,7 +42,7 @@ In the dialog:
 2. **Expires on**: Set when the key should expire, or leave it blank for a key that never expires
 3. **Type**: **Secret key** (it can do anything your account can; keep it on a server) or **Publishable key** (safe to ship in a browser or mobile app; it can only do what a customer may do)
 4. If you are a Super Admin, use **Key owner** to select a service account or leave **My account** selected to create the key for yourself.
-5. For a secret key, optionally fill in **Allowed IPs** if you've confirmed your deployment supports [IP restrictions](#restrict-a-secret-key-by-ip).
+5. For a secret key, optionally fill in **Allowed IPs** to [restrict the key by IP](#restrict-a-secret-key-by-ip).
 6. Click **Create key**
 
 The API key will be shown once - make sure to copy and save it securely. Click **Copy key**, then **I have saved it**.
@@ -143,23 +143,80 @@ The `api_key` value is only shown once, when you create it. Copy and store it se
 
 ## Restrict a secret key by IP
 
-<Warning>
-  Use IP restrictions only after an administrator confirms that your deployment's backend supports and enforces them. Seeing **Allowed IPs** in the dashboard or successfully creating a key does not confirm that the restriction is active.
-</Warning>
+A leaked secret key works from anywhere until you revoke it. **Allowed IPs** narrows that: a restricted secret key is accepted only from the IP addresses or ranges you list, so a copy of the key is useless outside your own servers. The restriction applies to every API request made with that key, including event ingestion. It does not affect dashboard sign-in, and publishable keys cannot be restricted.
 
-On a supported deployment, **Allowed IPs** limits requests made with that secret key to the source IP addresses or ranges you enter. It does not affect dashboard sign-in or apply to publishable keys.
+### Via Dashboard
 
-In **Developers > API keys**, set **Allowed IPs** when creating a **Secret key**. To change the list on an existing active secret key, click **Edit allowed IPs**, update the list, and click **Save**. You need write access to API keys. To edit a key owned by another user or a service account, you must also be a Super Admin.
+In **Developers > API keys**, set **Allowed IPs** when creating a **Secret key**. To change the list on an existing secret key, click **Edit allowed IPs**, update the list, and click **Save**.
 
-Enter your service's outbound IPv4 or IPv6 addresses or CIDR ranges. Put one entry per line or separate entries with commas. For example:
+Enter your service's outbound IPv4 or IPv6 addresses or CIDR ranges, one entry per line or separated by commas. For example:
 
 ```text
-203.0.113.7
-198.51.100.0/24
+192.0.2.10
+203.0.113.0/24
 2001:db8:1234::/48
 ```
 
-Leave the field blank to allow any source IP, or clear the list and save to remove a restriction. The dashboard shows **Any IP** or **IP-restricted** with the entry count. Changes can take up to two minutes to apply.
+The key list shows **Any IP** for an unrestricted key and **IP-restricted** with the entry count for a restricted one.
+
+### Via API
+
+Send `allowed_cidrs` when you create a secret key:
+
+```bash cURL
+curl --request POST \
+  --url https://api.cloud.flexprice.io/v1/secrets/api/keys \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <api-key>' \
+  --data '{
+  "name": "Usage ingestion worker",
+  "type": "private_key",
+  "allowed_cidrs": ["192.0.2.10", "203.0.113.0/24"]
+}'
+```
+
+To change the list on an existing secret key, send the complete replacement list:
+
+```bash cURL
+curl --request PATCH \
+  --url https://api.cloud.flexprice.io/v1/secrets/api/keys/<key-id> \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <api-key>' \
+  --data '{
+  "allowed_cidrs": ["192.0.2.10", "203.0.113.0/24", "2001:db8:1234::/48"]
+}'
+```
+
+Send `{"allowed_cidrs": []}` to remove the restriction.
+
+### Rules
+
+| Rule | Behavior |
+|--|--|
+| Entry format | A single IP is stored as one address (`/32` for IPv4, `/128` for IPv6). A CIDR range is normalized to its network address. |
+| Maximum entries | 50 per key. Duplicates are removed. |
+| Allow-all ranges | `0.0.0.0/0` and `::/0` are rejected. Leave the list empty to allow any IP. |
+| Key types | Secret keys only. Setting `allowed_cidrs` on a publishable key returns `400`. |
+| Who can edit | Anyone with write access to API keys. Editing a key owned by another user or a service account also requires Super Admin. |
+| Propagation | Changes can take up to two minutes to apply. |
+
+A request from an address that is not on the list is rejected with `403` and names the address Flexprice saw:
+
+```json
+{
+  "error": "request IP 198.51.100.7 is not allowed for this API key"
+}
+```
+
+Use that address to check what your service's outbound IP really is, for example when traffic leaves through a NAT gateway or proxy.
+
+<Warning>
+  Requests from outside the list are rejected for every endpoint, including the PATCH that edits the key's own list. If you are calling from an address the key does not allow, edit the list in the dashboard or with another key.
+</Warning>
+
+<Note>
+  Self-hosted deployments must configure trusted proxies before IP restrictions can be enforced. See [Configuration](/docs/getting-started/configuration).
+</Note>
 
 ## Storing API Keys Securely
 
