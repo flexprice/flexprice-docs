@@ -1,0 +1,48 @@
+---
+title: "Revenue Recognition"
+description: "Run revenue recognition, inspect journal entries, and distinguish earned revenue from the invoicing schedule."
+---
+
+Revenue recognition separates when you earn revenue from when you invoice your customers. For a contract, it uses the service dates and the amounts allocated to [performance obligations](/docs/subscriptions/complete-draft-contract#create-the-linked-subscription).
+
+## Run recognition on demand
+
+Revenue recognition must be enabled for the environment. If the console shows **Revenue recognition isn't enabled yet**, contact Flexprice to enable it for that environment.
+
+For standalone invoices that recognize revenue over time, the environment's `revenue_recognition_config.amortization_method` controls how revenue is spread. The default is `period_even_prorated`. The other supported values are `daily` and `period_even`.
+
+Flexprice runs recognition daily when enabled. To run it sooner, send `POST /v1/revenue_recognition/recognize` with invoice write access. Send a `contract_id` or a `customer_id` to limit the run. Send an empty object to cover the entire environment. The optional `as_of` is an RFC3339 cutoff and cannot be in the future. Omit it to use the current time.
+
+```json
+{
+  "customer_id": "cust_example"
+}
+```
+
+A `202 Accepted` response returns `workflow_id` and `run_id`. With workflow read access, poll `GET /v1/revenue_recognition/recognize/{workflow_id}?run_id={run_id}` until the status becomes `completed` or `failed`. While a run is in progress, its status is `queued` or `running`. On failure, check `last_error` if present.
+
+## Read the journal and reports
+
+Recognition recomputes preview and draft recognition entries without changing finalized entries. To inspect the journal, use `POST /v1/journal_entries/search`. Filter with `entry_statuses` using one or more of `preview`, `draft`, and `finalized`. Each result identifies its state in `entry_status`.
+
+When you fetch a performance obligation, `earned_to_date` sums the revenue in its draft and finalized journal entries. It excludes previews.
+
+* **Waterfall** (`POST /v1/revenue_reports/waterfall`): shows posted, pending, and scheduled revenue by month. Use `subscription_ids` to limit it to revenue from those subscriptions' invoices and credit notes. Contract revenue recognized from performance obligations is not attributed to a subscription by this filter.
+* **Rollforward** (`POST /v1/revenue_reports/rollforward`): shows how opening balances move to closing balances for each account and month. It uses draft and finalized entries, not previews.
+
+Both reports return the selected `currency` and list available `currencies`. If you omit `currency`, they use the currency with the most journal entries. Set it explicitly when comparing periods in one currency.
+
+## Compare revenue with planned invoices
+
+Use `POST /v1/revenue_reports/invoicing_schedule` to see invoice totals rather than earned revenue. Send a currency, a month range of at most 36 months, and one or more contract or subscription IDs.
+
+```json
+{
+  "period_start": "2027-01",
+  "period_end": "2027-03",
+  "currency": "usd",
+  "subscription_ids": ["sub_example"]
+}
+```
+
+The schedule groups totals by month in the subscription's billing timezone. Finalized invoices are invoiced amounts and voided invoices are void amounts. Upcoming amounts come from drafts and previews for periods not yet invoiced.

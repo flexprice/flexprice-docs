@@ -520,7 +520,9 @@ When a run fails, the error summary provides details about what went wrong:
 | **Bucket Not Found**  | S3 bucket doesn't exist or wrong region | Check bucket name and region in task configuration |
 | **Permission Denied** | Insufficient IAM permissions            | Review and update IAM policy                       |
 | **No Data Found**     | No records in the specified time range  | Verify the time range or check data availability   |
-| **Timeout**           | Export took longer than 15 minutes      | Contact support or split into smaller time ranges  |
+| **Timeout**           | The run exceeded its execution limit   | Split the data into smaller time ranges and start a new run |
+
+A download can be unavailable even when a run completed. If the file has expired or been removed from storage, start a new run to generate it again. If a run failed, check its delivery results before rerunning: a destination can still have the file if a later step failed.
 
 ## Best Practices
 
@@ -685,6 +687,46 @@ curl --request POST \
 ```
 
 Report and saved-view exports support daily, weekly, monthly, and manual intervals. A schedule is required except for manual exports. The schedule's timezone controls when the run starts, but the export uses the previous full period in UTC. For example, to export November on December 1 in Asia/Kolkata, schedule the run for 05:30 or later so it starts after November ends in UTC. For a custom run, send midnight UTC bounds with an exclusive end. For reports, use a time-series grain no coarser than the interval. Neither source accepts `export_metadata_fields`.
+
+For a report breakdown with no dimensions specified, Flexprice uses the report's first supported dimension. A report without any supported dimensions cannot use the breakdown shape. An unknown `report_key` is rejected when you create the export.
+
+### Export a customer snapshot
+
+Call `GET /v1/tasks/scheduled/capabilities` to check that `customer_filter` is `true` on your deployment. A `customers` export requires customer read access and takes a snapshot of matching customers at run time. It ignores the run window and supports daily, weekly, monthly, and manual runs.
+
+For example, send this body to `POST /v1/tasks/scheduled` to start a one-time snapshot in Flexprice-managed storage:
+
+```json
+{
+  "name": "Customer snapshot",
+  "entity_type": "customers",
+  "origin": "customers_page",
+  "source_config": {
+    "customer_filter": {}
+  },
+  "interval": "manual",
+  "enabled": true,
+  "run_now": true
+}
+```
+
+An empty filter selects published customers. Filter by `status` to include archived customers, or use `filters`, `metadata`, `email`, or `billing_entity_id` to narrow the snapshot. Customer ID lists are not supported. Other data you can filter by customer includes wallet ledger, invoices, credit top-ups, credit usage, usage analytics, and reports with a customer dimension. Keep `origin: "customers_page"` whenever you send `source_config.customer_filter`.
+
+Use `run_now: true` at creation only for enabled manual exports. The create response includes `run.workflow_id`. For sources that use a time window, you can also pass `run_window` with RFC3339 `start_time` and exclusive `end_time`. To find exports created with a customer filter, list scheduled tasks with `origin=customers_page`.
+
+### Email run notifications
+
+Use `GET /v1/tasks/scheduled/capabilities` to check `email.available` and `email.max_recipients`. On a deployment with email delivery configured, add `email_config` on create or update for daily, weekly, monthly, or manual exports. Hourly exports do not support recipients. Recipients must be users in your Flexprice account.
+
+```json
+{
+  "email_config": {
+    "recipients": ["billing@example.com"]
+  }
+}
+```
+
+Notifications link to the run instead of attaching the CSV. Check the run's `metadata.deliveries` in the task response for file and email delivery results. To change recipients, replace the list with `PUT /v1/tasks/scheduled/{id}`. Send an empty `recipients` array to clear it, or omit `email_config` to leave it unchanged.
 
 ### Create Scheduled Task
 
