@@ -11,7 +11,7 @@ A Flexprice wallet exposes two distinct balance values: **Current Balance** and 
 |--|--|--|
 | What it reflects | Settled credits in the wallet | Real-time balance after pending and in-period activity |
 | Includes wallet credits | Yes | Yes |
-| Includes pending invoice amounts | No | Yes |
+| Includes pending invoice amounts | No | Yes by default |
 | Includes current period usage | No | Yes |
 | Updates on top-up or manual debit | Yes | Yes |
 | Updates on metered usage events | No (until the period closes) | Yes (continuously) |
@@ -27,7 +27,7 @@ Use Current Balance when you need a stable, audit-friendly number — for exampl
 
 Ongoing Balance is the real-time view of what the wallet has left after accounting for activity that has not yet settled. It starts from the Current Balance and subtracts:
 
-* **Pending invoice amounts** — invoices that are finalized but not yet paid and will draw from the wallet.
+* **Pending invoice amounts:** unpaid amounts that would draw from the wallet, unless you [exclude them from Ongoing Balance](#exclude-unpaid-invoices-from-ongoing-balance).
 * **Current period usage:** usage events ingested in the active billing period that will be billed against the wallet, net of eligible percentage-coupon discounts. Fixed-amount coupons are applied with the invoice, not the real-time balance.
 
 Ongoing Balance is what powers entitlement decisions, [low balance alerts](/docs/wallet/low-balance-alert), and [auto top-up](/docs/wallet/auto-top-up). It is the number to read when you want to answer "does this customer have enough balance to perform this action right now?".
@@ -35,6 +35,20 @@ Ongoing Balance is what powers entitlement decisions, [low balance alerts](/docs
 <Info>
   Ongoing Balance is computed from real-time usage in ClickHouse. See [Real-time balances and alerting](/docs/getting-started/architecture#real-time-balances-and-alerting) for how freshness is guaranteed.
 </Info>
+
+### Exclude unpaid invoices from Ongoing Balance
+
+A tenant Super Admin can set `exclude_invoiced_overdraft_amount` to `true` for all wallets in the selected environment. Send this body to `PUT /v1/settings/wallet_balance_config`:
+
+```json
+{
+  "value": {
+    "exclude_invoiced_overdraft_amount": true
+  }
+}
+```
+
+Current-period usage still reduces Ongoing Balance, net of credits already applied to the period's draft invoice. Unpaid invoices are not changed or paid by this setting. The balance response still reports their amount separately in `unpaid_invoices_amount`. Set the field to `false` to restore the default calculation.
 
 ## Which balance triggers alerts
 

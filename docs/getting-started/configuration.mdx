@@ -33,6 +33,27 @@ Environment variables are the recommended way to configure Flexprice. All enviro
 | `FLEXPRICE_AUTH_API_KEY_HEADER` | Header name for API key authentication | `x-api-key` | No |
 | `FLEXPRICE_AUTH_API_KEY_KEYS` | JSON string of API keys configuration | - | No |
 
+#### Restrict a secret API key by source IP
+
+For self-hosted deployments that support per-key IP restrictions, set `server.trusted_proxies` to the IP addresses or CIDR ranges of your trusted load balancers or reverse proxies. You can also set `FLEXPRICE_SERVER_TRUSTED_PROXIES` to a comma-separated list. Configure those proxies to forward the client IP in `X-Forwarded-For`.
+
+If your dashboard shows **Allowed IPs** for secret keys, the control alone does not confirm that the backend enforces restrictions. Confirm backend support and trusted proxy configuration with your deployment administrator before relying on a restriction.
+
+To manage the list through the API:
+
+* To create a restricted key, send `allowed_cidrs` along with `type: "private_key"` in `POST /v1/secrets/api/keys`.
+* To change an active private key, send `PATCH /v1/secrets/api/keys/{id}` with the complete replacement list. You need API key write access. Only a tenant Super Admin can update another user's or service account's key.
+
+For example, this PATCH body allows requests from one IPv4 address and one IPv6 range. Replace the documentation addresses with your service's outbound IP addresses or ranges.
+
+```json
+{
+  "allowed_cidrs": ["203.0.113.7", "2001:db8:1234::/48"]
+}
+```
+
+Include every source that still needs access when you replace a list. To remove the restriction, send `{"allowed_cidrs":[]}` in the PATCH body. The setting applies to the private key, not to dashboard sign-in or publishable keys. If trusted proxies are not configured, the API does not accept a nonempty list and rejects requests made with an already restricted key.
+
 ### Database Configuration
 
 | Variable | Description | Default | Required |
