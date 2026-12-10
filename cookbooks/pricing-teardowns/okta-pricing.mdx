@@ -1,0 +1,136 @@
+---
+title: "Can Flexprice Handle Okta's Pricing?"
+sidebarTitle: "Okta Pricing"
+description: "Model Okta's Workforce Identity Essentials annual user pricing in Flexprice"
+---
+
+Okta Workforce Identity provides employee sign-in and access management. Essentials displays a starting price per user per month and is billed annually. This example applies that starting rate to 25 contracted users.
+
+<Frame caption="Okta Workforce Identity plan comparison from the official site, 2026-12-10. This guide models only Workforce Identity Essentials annual user pricing.">
+  <img src="/images/pricing-teardowns/okta/okta-plan-comparison-2026-12-10.png" alt="Okta Workforce Identity suite cards showing Starter, Essentials at $17 per user per month, Professional, and Enterprise" />
+</Frame>
+
+[View the official pricing page](https://www.okta.com/pricing/). The pricing FAQ gives the annual billing terms and contract minimum.
+
+This example covers one quoted USD Workforce Identity Essentials subscription for 25 users, using the published starting rate.
+
+The worked bill excludes negotiated rates, any minimum-charge adjustment, add-ons, other suites, seat changes, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Subscription |
+| Industry | Workforce identity and access management |
+| Buyer | IT and identity teams |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Per-user price expressed monthly; Annual billing at the contracted quantity |
+
+## What Okta charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Essentials start rate | $17 per user/month, billed annually | Model $204 per user for a 12-month term at that rate |
+| Sales motion | The Essentials card sends buyers to sales | Set the rate and quantity from the signed quote before activating billing |
+| Suite contents | Essentials adds adaptive MFA, lifecycle management, access governance and up to 50 workflows in the card comparison | Store supported capabilities as plan features separately from the purchased user quantity |
+| Other suites | Starter starts at $6 per user/month. Professional and Enterprise are quoted | Use a separate price or plan for a different suite |
+| Contract minimum | Okta publishes a $1,500 annual minimum for Workforce Identity | Check the calculated annual subtotal against the signed minimum |
+
+## Design takeaways
+
+1. **Keep the rate's display unit separate from invoice cadence.** The $17 figure is a monthly equivalent. Store the actual annual line amount so a twelve-month invoice does not accidentally bill just one month. [Published terms](https://www.okta.com/pricing/).
+2. **Use the quote to set both price and quantity.** The card publishes a starting rate and a sales contact. Copy the actual rate and contracted user count from the agreement so the issued invoice can be matched to it. [Published terms](https://www.okta.com/pricing/).
+
+## How Okta's pricing maps to Flexprice
+
+| Okta concept | Flexprice configuration |
+| --- | --- |
+| Essentials annual fee per contracted user | Fixed annual price of $204.00 USD per contracted user |
+| Invoice timing | Bill the annual charge in advance |
+| Essentials feature access | Plan features for workforce authentication and access management |
+
+Set one annual per-user price for Essentials and use the user quantity agreed for the term. In this example the annual advance invoice is a Flexprice configuration for a quote with that payment schedule. Confirm invoice timing, quantity, and rate on the signed order before applying it.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Okta Workforce Identity Essentials annual user pricing example",
+  "lookup_key": "okta_pricing_example",
+  "description": "one quoted USD Workforce Identity Essentials subscription for 25 users, using the published starting rate"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full annual USD amount per unit.
+
+**Essentials annual fee per contracted user**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_okta_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Essentials annual fee per contracted user",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "204.00"
+}
+```
+
+Use a [line-item quantity override](/docs/subscriptions/plan-price-overrides) of 25 contracted users.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_okta_example",
+  "plan_id": "plan_okta_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_okta_essentials_example"
+  ],
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_okta_essentials_example",
+      "quantity": "25"
+    }
+  ]
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+At the published starting rate, 12 × $17.00 = $204.00 per user for the year. A 25-user agreement at that rate and cadence produces 25 × $204.00 = **$5,100.00** before tax. The annual amount is above Okta's published $1,500 contract minimum.
+
+Verify the line quantity is 25 and the opening total is $5,100.00 for the correct service dates.
+
+## Pricing sources
+
+- Essentials starting rate, sales contact and annual billing FAQ. [Okta pricing](https://www.okta.com/pricing/).
+- Workforce authentication and access management scope. [Okta Workforce Identity product](https://www.okta.com/products/workforce-identity/).
+
+Pricing checked on 2026-12-10.
+
+## Related guide
+
+[Override a plan price quantity](/docs/subscriptions/plan-price-overrides) to set the quantity for each paying organization.

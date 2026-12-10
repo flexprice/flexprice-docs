@@ -1,0 +1,129 @@
+---
+title: "Can Flexprice Handle Weights & Biases's Pricing?"
+sidebarTitle: "Weights & Biases Pricing"
+description: "Model Weights & Biases's cloud-hosted Pro starting monthly charge in Flexprice"
+---
+
+Weights & Biases offers tools for tracking model training and evaluating AI applications. Its cloud-hosted Pro plan starts at $60 per month, with variable usage billed separately. This example uses the published starting charge for a monthly account.
+
+<Frame caption="Weights & Biases cloud-hosted plan comparison from the official site, 2026-12-10. This guide models only cloud-hosted Pro starting monthly charge.">
+  <img src="/images/pricing-teardowns/wandb/wandb-plan-comparison-2026-12-10.png" alt="Weights & Biases cloud-hosted Free, Pro, and Enterprise cards showing Pro starting at $60 per month billed monthly" />
+</Frame>
+
+[View the official pricing page](https://wandb.ai/site/pricing/?noredirect=true).
+
+This example covers the starting subscription charge for one USD cloud-hosted Pro organization billed monthly.
+
+The worked bill excludes additional Model seats, annual billing, trial terms, storage and ingestion overages, inference, private hosting, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI model development and evaluation tools |
+| Buyer | ML engineers and AI application teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly subscription charge in advance; Separately billed variable usage outside this scope |
+
+## What Weights & Biases charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro starting rate | Starts at $60/month, billed monthly | Use a $60.00 fixed charge for an account at the published minimum |
+| Payment timing | Pro is billed upfront on the selected monthly or annual term | Use advance invoicing for the illustrated monthly fee |
+| Metered products | Weave ingestion, inference, and storage are billed monthly in arrears based on use | Assign a distinct meter and price to each billable resource if adding them later |
+| Model seat changes | Mid-term additions are prorated. removed seats do not generate credits | Keep seat-change rules separate from the starting charge |
+
+## Design takeaways
+
+1. **Split the commitment from settlement.** Keep the $60 starting charge on its own price in advance. Separate usage lines can then settle after their quantities are known. [Published terms](https://wandb.ai/site/terms/).
+2. **Give each resource its own allowance and unit.** Storage and Weave ingestion have different units and published allowances. Use separate policy and meter records so a storage change cannot consume an ingestion allowance. [Published terms](https://wandb.ai/site/pricing/?noredirect=true).
+
+## How Weights & Biases's pricing maps to Flexprice
+
+| Weights & Biases concept | Flexprice configuration |
+| --- | --- |
+| Pro monthly starting charge | Fixed monthly price of $60.00 USD per organization |
+| Invoice timing | Bill the monthly charge in advance |
+| Pro included usage | Maintain resource-specific allowances independently of the base charge |
+
+Use quantity one for an organization at the advertised starting charge. Verify the account's purchase terms before adding seat charges. This example does not use the starting fee as a per-seat price.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Weights & Biases cloud-hosted Pro starting monthly charge example",
+  "lookup_key": "wandb_pricing_example",
+  "description": "the starting subscription charge for one USD cloud-hosted Pro organization billed monthly"
+}
+```
+
+Create the [fixed recurring price](/docs/product-catalogue/plans/pricing) with `POST /prices`. Use the full monthly USD amount per unit.
+
+**Pro monthly starting charge**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_wandb_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Pro monthly starting charge",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "invoice_cadence": "ADVANCE",
+  "amount": "60.00"
+}
+```
+
+Set quantity one for the starting charge. Configure any contracted seat or usage charges separately.
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically).
+
+To inspect the opening invoice as a draft, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating an active subscription.
+
+Use `POST /subscriptions` with the plan and price IDs and the customer response's `id` as `customer_id`. Use `include_price_ids` to select the prices. The subscription's `billing_period` and `billing_period_count` match the prices. `collection_method: "send_invoice"` uses [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment). Send the request when the paid term begins. Omitting `start_date` starts the period at creation.
+
+[Create a draft subscription and activate it when the paid term begins](/docs/core-concepts/subscriptions#choosing-a-subscription-start-date) if you want to prepare the subscription before billing starts.
+
+```json
+{
+  "customer_id": "cust_wandb_example",
+  "plan_id": "plan_wandb_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_wandb_pro_example"
+  ],
+  "collection_method": "send_invoice"
+}
+```
+
+Creating an active advance-billed subscription can raise an opening invoice. Depending on your settings, the invoice may already be finalized. Inspect it before collecting payment.
+
+## Worked bill
+
+One organization on the starting monthly charge owes 1 × $60.00 = **$60.00** before tax on the opening invoice. The example assumes there is no separate chargeable usage or seat adjustment.
+
+Verify that the opening invoice includes one monthly charge of $60.00 for the correct service dates.
+
+## Pricing sources
+
+- Cloud-hosted Pro starting fee, included features and billing FAQ. [Weights & Biases pricing](https://wandb.ai/site/pricing/?noredirect=true).
+- Timing for online committed fees and pay-as-you-go charges. [Weights & Biases service terms](https://wandb.ai/site/terms/).
+
+Pricing checked on 2026-12-10.
+
+## Related guide
+
+[Configure fixed and usage-based prices](/docs/product-catalogue/plans/pricing) to bill committed fees and usage on their own cadences.
