@@ -1,0 +1,157 @@
+---
+title: "Credit Notes and Refunds"
+description: "Reduce what a customer owes on an invoice, or give money back on a paid one, either as wallet credit or to the original payment method."
+---
+
+Once an invoice is finalized, its line items can't be edited. When you overcharged a customer, billed them twice, or need to give money back after a cancellation, issue a credit note (shown as a **credit memo** in the dashboard) against that invoice. On an unpaid invoice it lowers what the customer owes. On a paid invoice it refunds them, either as credit in their prepaid wallet or back to the card, UPI or payment link they paid with.
+
+## How It Works
+
+Flexprice picks the credit note type from the invoice's `payment_status`:
+
+| Invoice payment status | Credit note type | What happens |
+|---|---|---|
+| `PENDING` or `FAILED` (unpaid) | `ADJUSTMENT` | Lowers the invoice's `amount_due`. No money moves. |
+| `SUCCEEDED` or `PARTIALLY_REFUNDED` (paid) | `REFUND` | Returns the credited amount to the customer, to the destination set by `refund_target`. |
+
+- **Line-level credits:** you credit specific invoice line items, each up to what that line billed.
+- **Draft or processed:** a credit note can be created as a draft and finalized later, or processed in the same call.
+- **Invoice status:** after a refund credit note, the invoice moves to `PARTIALLY_REFUNDED` or `REFUNDED`.
+
+## Refund Options
+
+A refund credit note's `refund_target` decides where the money goes:
+
+| `refund_target` | Dashboard label | Where the money goes |
+|---|---|---|
+| `PREPAID_WALLET` (default) | Prepaid wallet, or Let Flexprice decide | Added to the customer's prepaid wallet as credit, usable on future invoices. |
+| `BACK_TO_SOURCE` | Back to the original payment method | Refunded through the payment gateway to the card, UPI, eNACH or payment link the customer paid with. |
+
+**When a refund goes back to source:**
+
+- **Supported gateways:** Razorpay and Chargebee. For payments taken through any other gateway, or paid offline, the amount goes to the prepaid wallet instead.
+- **Split across payments:** if the invoice was paid in several payments, the refund is split across them. No payment gives back more than it took in, less anything already refunded from it. Any amount no gateway payment can cover goes to the wallet.
+- **Settlement is asynchronous:** Razorpay keeps a normal refund pending until the bank confirms it, so the refund shows as `PROCESSING` until the gateway reports back.
+- **Automatic fallback:** if the gateway rejects the refund, Flexprice marks it `FAILED` and credits the same amount to the customer's prepaid wallet, so the customer is never left without their money.
+
+<Warning>
+  For Razorpay, select `refund.processed`, `refund.failed` and `refund.created` on your webhook in the Razorpay Dashboard. Without them, back-to-source refunds stay in `PROCESSING`. See [Razorpay connection setup](/integrations/razorpay/connection-setup#required-webhook-events).
+</Warning>
+
+<Note>
+  Voiding a paid invoice is different from refunding it: a void always returns `amount_paid` to the customer's prepaid wallet, never to the card. To refund to the card, issue a refund credit note with `BACK_TO_SOURCE` instead.
+</Note>
+
+## Issuing a Credit Note
+
+### Using the API
+
+Create and process a credit note in one call. `process_credit_note` defaults to `true`, and `refund_target` applies only when the credit note is processed in the same call.
+
+```bash
+curl -X POST https://us.api.flexprice.io/v1/creditnotes \
+  -H "x-api-key: <API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "invoice_id": "inv_01HXYZ...",
+    "reason": "BILLING_ERROR",
+    "memo": "Overcharged for March seats",
+    "line_items": [
+      { "invoice_line_item_id": "inv_line_01HXYZ...", "amount": "500.00" }
+    ],
+    "refund_target": "BACK_TO_SOURCE"
+  }'
+```
+
+To review a credit note before money moves, create it with `"process_credit_note": false`, then finalize it and pass `refund_target` on the finalize call:
+
+```bash
+curl -X POST https://us.api.flexprice.io/v1/creditnotes/<credit_note_id>/finalize \
+  -H "x-api-key: <API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{ "refund_target": "BACK_TO_SOURCE" }'
+```
+
+`reason` is one of `DUPLICATE`, `FRAUDULENT`, `ORDER_CHANGE`, `UNSATISFACTORY`, `SERVICE_ISSUE`, `BILLING_ERROR` or `SUBSCRIPTION_CANCELLATION`.
+
+### Using the Dashboard
+
+<Steps>
+  <Step title="Open Credit memos">
+    In the left sidebar, go to **Billing** → **Credit memos**, then click **New credit memo**.
+
+    <Frame>
+      ![Credit memos list with memo number, customer, invoice number, date, amount, and status](/images/docs/invoices/credit-notes/credit-memos-list.png)
+    </Frame>
+  </Step>
+
+  <Step title="Choose the invoice and lines">
+    Pick the **Invoice** and a **Reason**, then enter the amount to credit next to each line under **Lines to credit**.
+  </Step>
+
+  <Step title="Choose where the refund goes">
+    Under **Refund to**, pick **Prepaid wallet** or **Back to the original payment method**. **Let Flexprice decide** uses the prepaid wallet. This field only matters when the invoice is paid.
+
+    <Frame>
+      ![New credit memo form with the Refund to options: Let Flexprice decide, Prepaid wallet, and Back to the original payment method](/images/docs/invoices/credit-notes/new-credit-memo-refund-to.png)
+    </Frame>
+  </Step>
+
+  <Step title="Create it">
+    Turn on **Process now** to apply it straight away, or leave it off to keep a draft. Then click **Create credit memo**.
+  </Step>
+</Steps>
+
+## Tracking Refunds
+
+Each refund credit note creates one or more refunds, one per payment it draws from plus one for any wallet remainder. List them with [List refunds](/api-reference/refunds/list-refunds), filtering by `invoice_ids` to see every refund for an invoice.
+
+| Refund status | Meaning |
+|---|---|
+| `PENDING` | Created, not yet sent to the gateway or wallet. |
+| `PROCESSING` | Accepted by the gateway, waiting for it to confirm. |
+| `SUCCEEDED` | The money reached the customer's payment method or wallet. |
+| `FAILED` | The gateway rejected it. Flexprice credits the wallet instead. |
+| `CANCELLED` | Stopped before it was sent. |
+
+[Retry refund](/api-reference/refunds/retry-refund) sends a `PENDING` refund again, or moves a `FAILED` one to the prepaid wallet.
+
+Subscribe to the `refund.created`, `refund.succeeded` and `refund.failed` webhook events to follow refunds in your own systems. See [Webhooks](/docs/webhook/webhooks).
+
+## Example
+
+A customer paid a ₹1,499 invoice by card through Razorpay and was overcharged ₹500.
+
+| `refund_target` | Result |
+|---|---|
+| `PREPAID_WALLET` | ₹500 is added to the customer's prepaid wallet right away and applies to their next invoice. The invoice becomes `PARTIALLY_REFUNDED`. |
+| `BACK_TO_SOURCE` | Flexprice refunds ₹500 on the original Razorpay payment. The refund is `PROCESSING` until Razorpay sends `refund.processed`, then `SUCCEEDED`. The invoice becomes `PARTIALLY_REFUNDED`. If Razorpay sends `refund.failed`, the ₹500 goes to the wallet instead. |
+
+## Limitations
+
+- Credit notes can only be issued against finalized invoices, and not against an invoice that is already fully refunded.
+- The total credited across all credit notes on an invoice can't exceed what is still creditable on it.
+- Back-to-source refunds work only for payments taken through Razorpay or Chargebee. Other gateways and offline payments are refunded to the prepaid wallet.
+- A refund can only go back to a payment in the invoice's currency.
+- Voiding an invoice never refunds to the card.
+
+<CardGroup cols={2}>
+  <Card icon="file-invoice" href="/docs/core-concepts/invoices" title="Invoices">
+    Invoice statuses, payment statuses, and how to correct a finalized invoice.
+  </Card>
+  <Card icon="wallet" href="/docs/wallet/transactions" title="Wallet transactions">
+    How credit notes refunded to the wallet appear as wallet credits.
+  </Card>
+  <Card icon="indian-rupee-sign" href="/integrations/razorpay/connection-setup" title="Razorpay connection setup">
+    Connect Razorpay and select the webhook events refunds need.
+  </Card>
+  <Card icon="chart-line" href="/docs/data-exports/payment-and-checkout-reports" title="Payment and checkout reports">
+    Track collected and refunded amounts over time.
+  </Card>
+</CardGroup>
+
+**API References**
+- [Create credit note](/api-reference/credit-notes/create-credit-note)
+- [Finalize credit note](/api-reference/credit-notes/finalize-credit-note)
+- [List refunds](/api-reference/refunds/list-refunds)
+- [Retry refund](/api-reference/refunds/retry-refund)
