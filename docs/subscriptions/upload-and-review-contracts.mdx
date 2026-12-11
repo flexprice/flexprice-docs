@@ -1,0 +1,49 @@
+---
+title: "Upload and Review Contracts"
+description: "Upload a signed contract, check the extracted terms, and save corrections to the draft through the API."
+---
+
+Use the Contracts API to turn a signed document into a draft you can review. Flexprice extracts terms and their source locations in the document. It extracts one-time and recurring fixed fees, not usage, tiered, or overage rates. Check the extracted values against the signed document before relying on them.
+
+Uploading and saving a review do not create or activate a subscription, invoice the customer, or create the customers or products selected during review.
+
+## Upload a signed document
+
+Send a PDF, PNG, or JPG of up to 20 MB as the multipart field `file`. Upload and review saves require write access to contracts. The API examples use the US region; replace the hostname with the one for your environment.
+
+```bash
+curl --request POST "https://us.api.flexprice.io/v1/contracts/upload" \
+  --header "x-api-key: <API_KEY>" \
+  --form "file=@signed-contract.pdf"
+```
+
+A `202 Accepted` response returns the draft contract's `id` and `extraction_status: "pending"`. If the deployment does not have contract upload storage configured, it returns `503` instead.
+
+## Wait for extraction
+
+Poll `GET /v1/contracts/{id}` with the returned ID. Keep polling while `extraction_status` is `pending` or `processing`. Stop when it is `completed` or `failed`. On failure, check `extraction_error` for the reason.
+
+## Check and save each step
+
+After extraction completes, call `GET /v1/contracts/{id}/review` to load the current working copy. Before the first save it shows the extracted terms. After a save it includes your edits. Use the result to inspect source locations, derived values, and decisions that still need review.
+
+Save a step with `PUT /v1/contracts/{id}/review/{step}`. The step determines which fields you can edit:
+
+| Step | What you review |
+|------|-----------------|
+| `overview` | Contract type, name, value, and currency |
+| `customer` | Customer details and whether to use an existing customer or record a new-customer decision |
+| `charges` | Fixed fees, product decisions, and charges to add or remove |
+| `promises` | Performance obligations and how to recognize their revenue |
+| `terms` | Effective date, term length, and other billing terms |
+
+Use `values` to set terms by their paths and `confirmed` to replace the set of confirmed paths for that step. Omit `confirmed` to leave those confirmations unchanged. For example, if the review includes a first charge and you have verified its amount, save that value and confirm it:
+
+```bash
+curl --request PUT "https://us.api.flexprice.io/v1/contracts/<CONTRACT_ID>/review/charges" \
+  --header "x-api-key: <API_KEY>" \
+  --header "Content-Type: application/json" \
+  --data '{"values":{"charges[0].amount":"1200"},"confirmed":["charges[0].amount"]}'
+```
+
+The response returns the updated working copy. When you are ready to set up billing separately, see [Subscriptions Best Practices](/docs/core-concepts/subscriptions).
