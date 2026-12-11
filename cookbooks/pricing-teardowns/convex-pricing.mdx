@@ -1,0 +1,181 @@
+---
+title: "Can Flexprice Handle Convex's Pricing?"
+sidebarTitle: "Convex Pricing"
+description: "Model Convex's Starter US East function-call overage in Flexprice"
+---
+
+Convex is a cloud application backend for storage, queries, and server functions. Its Starter plan includes a monthly function-call allowance and applies a usage charge when the team exceeds it.
+
+<Frame caption="Convex plan comparison from the official site, 2026-12-11. This guide models only Starter US East function-call overage.">
+  <img src="/images/pricing-teardowns/convex/convex-plan-comparison-2026-12-11.png" alt="Convex Free and Starter, Professional, and Business and Enterprise plan cards" />
+</Frame>
+
+<Frame caption="Convex function-call rates from the official site, 2026-12-11. This guide models only Starter US East function-call overage.">
+  <img src="/images/pricing-teardowns/convex/convex-function-call-rates-2026-12-11.png" alt="Convex resource rates showing 1 million included function calls and $2.20 per additional million on Starter" />
+</Frame>
+
+[View the official pricing page](https://www.convex.dev/pricing).
+
+This example covers one USD Starter team with all deployments in US East (N. Virginia), rated only for function calls in a single month.
+
+The worked bill excludes other regions, action compute, storage, I/O, networking, third-party AI charges, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Application backends and databases |
+| Buyer | Application developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Team-wide monthly included calls; Usage fees above the allowance; Regional rates |
+
+## What Convex charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter plan | $0 per month plus usage | Attach the usage price without a recurring platform fee |
+| US East function calls | 1 million included monthly, then $2.20 per additional million | Use one included tier before the paid tier |
+| Eligible calls | Explicit client calls, scheduled executions, subscription updates, and file access can count | Emit eligible call quantities using Convex's definition |
+| Allowance scope | Each team's projects share included usage | Rate the combined volume for the team |
+
+## Design takeaways
+
+1. **Apply the allowance once.** Two projects with 1 million calls each reach 2 million team-wide. Calculating each project against its own included million conceals the paid overage. [Published terms](https://www.convex.dev/pricing/faq).
+2. **Keep regional prices explicit.** The published rate depends on where the call was served. Start with a single-region example and keep the deployment region on the source records if you add regional pricing. [Published terms](https://www.convex.dev/pricing).
+
+## How Convex's pricing maps to Flexprice
+
+| Convex concept | Flexprice configuration |
+| --- | --- |
+| Function calls (millions) | Monthly SUM of `function_call_millions`, with 1 included units, then $2.20 per unit billed in arrears |
+
+Attach one subscription to the team. The monthly test uses an exact multiple of 1 million calls, and rates the completed month's usage in Flexprice. Verify partial-unit treatment and invoice dates separately before reusing the example for production bills.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Convex Starter US East function-call overage example",
+  "lookup_key": "convex_pricing_example",
+  "description": "one USD Starter team with all deployments in US East (N. Virginia), rated only for function calls in a single month"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each feature's meter ID.
+
+**Function calls (millions)**
+
+```json
+{
+  "name": "Function calls (millions)",
+  "lookup_key": "convex_calls_summary_function_call_millions",
+  "type": "metered",
+  "meter": {
+    "name": "Function calls (millions)",
+    "event_name": "convex_calls_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "function_call_millions"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Function calls (millions)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_convex_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Function calls (millions)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_convex_calls_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 1,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "2.20"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_convex_example",
+  "plan_id": "plan_convex_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_convex_calls_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Function calls (millions)**
+
+```json
+{
+  "event_name": "convex_calls_summary",
+  "event_id": "evt_convex_calls_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_convex_example",
+  "properties": {
+    "function_call_millions": "2"
+  }
+}
+```
+
+## Worked bill
+
+Project A and Project B each record 1,000,000 qualifying calls in January. The team uses 2,000,000 calls and receives one 1,000,000-call allowance. The remaining 1,000,000 calls cost **$2.20**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Shows the Starter plan, included usage, and US East function-call rate. [Convex pricing](https://www.convex.dev/pricing).
+- Explains that the included usage applies across all projects in a team. [Convex pricing FAQ](https://www.convex.dev/pricing/faq).
+- Defines which operations count as function calls and the monthly limits. [Convex limits and metering docs](https://docs.convex.dev/production/state/limits).
+
+Pricing checked on 2026-12-11.
+
+## Related guide
+
+See [Usage-based pricing](/cookbooks/billing-recipes/usage-based-pricing) to configure and verify a graduated charge.

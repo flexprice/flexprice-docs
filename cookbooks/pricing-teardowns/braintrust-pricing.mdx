@@ -1,0 +1,200 @@
+---
+title: "Can Flexprice Handle Braintrust's Pricing?"
+sidebarTitle: "Braintrust Pricing"
+description: "Model Braintrust's Pro monthly platform fee and score overage in Flexprice"
+---
+
+Braintrust provides tracing and evaluation tools for AI applications. Its Pro plan charges a monthly platform fee and has separate monthly allowances for scores, processed data, and credits.
+
+<Frame caption="Braintrust plan comparison from the official site, 2026-12-11. This guide models only Pro monthly platform fee and score overage.">
+  <img src="/images/pricing-teardowns/braintrust/braintrust-plan-comparison-2026-12-11.png" alt="Braintrust Starter, Pro, and Enterprise plan cards showing Pro at $249 per month and 50,000 included scores" />
+</Frame>
+
+[View the official pricing page](https://www.braintrust.dev/pricing).
+
+This example covers one direct-billed Pro organization in USD, including the full monthly platform fee and the recorded-score overage.
+
+The worked bill excludes mid-month upgrade proration, processed-data overage, retention storage, credit consumption, marketplace billing, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid; Subscription; Usage-based |
+| Industry | AI application evaluation and observability |
+| Buyer | AI engineering and evaluation teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly platform fee billed in advance; Separate score allowance resets each calendar month; Prior-month usage billed in arrears |
+
+## What Braintrust charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro platform fee | $249 per month | Create a fixed monthly charge in advance |
+| Recorded scores | 50,000 included, then $1.50 per 1,000 | Use a graduated monthly usage charge for scores |
+| Score definition | Each recorded evaluation score counts once toward the month's total | Count recorded scores rather than evaluation runs |
+| Billing timing | The first day of the month collects the current fee and prior-month usage | Align the platform fee and score meter on one monthly subscription |
+
+## Design takeaways
+
+1. **Meter the outputs of an evaluation.** One evaluation can record multiple scores. Count each recorded result so the bill does not depend on how scores are grouped into evaluation runs. [Published terms](https://docs.braintrust.dev/admin/billing/faq).
+2. **Preserve allowances per dimension.** Scores, processed data, and credits have different allowances. Remaining data capacity cannot offset extra scores in this model. [Published terms](https://www.braintrust.dev/pricing).
+
+## How Braintrust's pricing maps to Flexprice
+
+| Braintrust concept | Flexprice configuration |
+| --- | --- |
+| Pro platform fee | Fixed monthly price of $249.00 USD in advance |
+| Recorded scores (thousands) | Monthly SUM of `score_thousands`, with 50 included units, then $1.50 per unit billed in arrears |
+
+Use one subscription for the organization. Report one meter unit per 1,000 scored results for the exact multiples in this example. Confirm how partial units are rated before extending the example. The sample assumes that all other usage stays within the plan's included amounts.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Braintrust Pro monthly platform fee and score overage example",
+  "lookup_key": "braintrust_pricing_example",
+  "description": "one direct-billed Pro organization in USD, including the full monthly platform fee and the recorded-score overage"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each feature's meter ID.
+
+**Recorded scores (thousands)**
+
+```json
+{
+  "name": "Recorded scores (thousands)",
+  "lookup_key": "braintrust_scores_summary_score_thousands",
+  "type": "metered",
+  "meter": {
+    "name": "Recorded scores (thousands)",
+    "event_name": "braintrust_scores_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "score_thousands"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Pro platform fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_braintrust_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Pro platform fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "249.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Recorded scores (thousands)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_braintrust_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Recorded scores (thousands)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_braintrust_scores_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 50,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "1.50"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_braintrust_example",
+  "plan_id": "plan_braintrust_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_braintrust_platform_example",
+    "price_braintrust_scores_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Recorded scores (thousands)**
+
+```json
+{
+  "event_name": "braintrust_scores_summary",
+  "event_id": "evt_braintrust_scores_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_braintrust_example",
+  "properties": {
+    "score_thousands": "52"
+  }
+}
+```
+
+## Worked bill
+
+The January 1 opening invoice is **$249.00** for January. The organization records 52,000 scores in January. After the 50,000 included, 2,000 remain, or two units of 1,000 scores. The January usage charge is 2 × $1.50 = $3.00.
+
+The February 1 invoice contains the **$3.00 January score charge** and the **$249.00 February platform fee**, for **$252.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. If you activate the subscription at its start, Flexprice can issue the opening platform invoice immediately. Inspect it before collecting payment. At renewal, check that the new platform fee and the previous month's usage are shown for their respective periods.
+
+## Pricing sources
+
+- Shows the monthly Pro platform fee, included scores, and score overage rate. [Braintrust pricing](https://www.braintrust.dev/pricing).
+- Explains the prorated upgrade charge and how the next monthly bill combines fees. [Braintrust plan-change billing docs](https://docs.braintrust.dev/admin/billing/change-plan).
+- Defines a score and explains how score usage accumulates within the calendar month. [Braintrust billing FAQ](https://docs.braintrust.dev/admin/billing/faq).
+
+Pricing checked on 2026-12-11.
+
+## Related guide
+
+See [Hybrid pricing](/cookbooks/billing-recipes/hybrid-pricing) for the combined fixed and usage invoice.
