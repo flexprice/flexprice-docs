@@ -1,0 +1,172 @@
+---
+title: "Can Flexprice Handle Qdrant's Pricing?"
+sidebarTitle: "Qdrant Pricing"
+description: "Model Qdrant's Standard managed-cluster node-hour estimate in Flexprice"
+---
+
+Qdrant Cloud runs managed vector database clusters. Standard cluster pricing depends on allocated resources and time. The example takes an hourly estimate for one specific configuration from Qdrant's calculator.
+
+<Frame caption="Qdrant plan comparison from the official site, 2026-12-11. This guide models only Standard managed-cluster node-hour estimate.">
+  <img src="/images/pricing-teardowns/qdrant/qdrant-plan-comparison-2026-12-11.png" alt="Qdrant Cloud Free, Standard, and Premium cards with usage-based pricing on Standard" />
+</Frame>
+
+<Frame caption="Qdrant cluster pricing estimate from the official site, 2026-12-11. This guide models only Standard managed-cluster node-hour estimate.">
+  <img src="/images/pricing-teardowns/qdrant/qdrant-cluster-estimate-2026-12-11.png" alt="Qdrant calculator showing one US East node, its CPU, RAM, disk, and the $0.03566 hourly estimate" />
+</Frame>
+
+[View the official pricing page](https://qdrant.tech/pricing/).
+
+This example covers one Standard Managed Cloud node on AWS in US East (N. Virginia), with 0.5 vCPU, 2 GiB of RAM, and 8 GiB of disk in Qdrant's calculator.
+
+The worked bill excludes free or Premium tiers, multi-node or multi-zone scaling, backup storage, marketplace billing, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Managed vector databases |
+| Buyer | Application and search infrastructure teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Hourly usage varies by cluster resources; Previous-month usage charged at the start of the following month |
+
+## What Qdrant charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard tier | Usage-based pricing for dedicated managed clusters | Use a configuration-specific usage price |
+| Example estimate | $0.03566 per hour for the selected one-node configuration | Apply the estimated rate only to hours using that configuration |
+| Other billable resources | Backups can add storage charges. Premium and multi-zone deployments have separate terms. | Track these charges outside the example |
+| Billing timing | The payment method is charged at the beginning of the following month | Invoice measured node-hours monthly in arrears |
+
+## Design takeaways
+
+1. **Group hours by configuration.** A cluster resized mid-month has two distinct resource allocations. Keep time under each configuration separate so the rate matches the resources in use. [Published terms](https://qdrant.tech/documentation/cloud-pricing-payments/).
+2. **Use elapsed hours for the monthly total.** The calculator's monthly estimate uses 30.5 days for illustration. Use measured hours for a real billing period to reflect the cluster's actual uptime. [Published terms](https://cloud.qdrant.io/calculator?dimension=768&provider=aws&quantization=None&region=us-east-1&replicas=1&sparseElements=0&sparseVectors=0&storageOptimized=false&storageRAMCachePercentage=35&vectors=100000).
+
+## How Qdrant's pricing maps to Flexprice
+
+| Qdrant concept | Flexprice configuration |
+| --- | --- |
+| Configured node time (hours) | Monthly SUM of `node_hours`, with $0.03566 per unit billed in arrears |
+
+Send hours for only the selected node configuration to this meter. The calculator is an estimate and actual rates depend on deployment details. The "$26.10/month" displayed in the calculator assumes an average 30.5-day month.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Qdrant Standard managed-cluster node-hour estimate example",
+  "lookup_key": "qdrant_pricing_example",
+  "description": "one Standard Managed Cloud node on AWS in US East (N. Virginia), with 0.5 vCPU, 2 GiB of RAM, and 8 GiB of disk in Qdrant's calculator"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each feature's meter ID.
+
+**Configured node time (hours)**
+
+```json
+{
+  "name": "Configured node time (hours)",
+  "lookup_key": "qdrant_nodes_summary_node_hours",
+  "type": "metered",
+  "meter": {
+    "name": "Configured node time (hours)",
+    "event_name": "qdrant_nodes_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "node_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Configured node time (hours)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_qdrant_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Configured node time (hours)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_qdrant_nodes_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.03566"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_qdrant_example",
+  "plan_id": "plan_qdrant_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_qdrant_nodes_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Configured node time (hours)**
+
+```json
+{
+  "event_name": "qdrant_nodes_summary",
+  "event_id": "evt_qdrant_nodes_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_qdrant_example",
+  "properties": {
+    "node_hours": "500"
+  }
+}
+```
+
+## Worked bill
+
+The example node uses 500 billable hours in January at the calculator's selected configuration. The illustrative charge is 500 × $0.03566 = **$17.83**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Shows the Standard managed tier and how hourly charges depend on resource usage. [Qdrant pricing](https://qdrant.tech/pricing/).
+- Shows an estimated $0.03566 per hour for the selected single-node example. [Qdrant cluster pricing calculator](https://cloud.qdrant.io/calculator?dimension=768&provider=aws&quantization=None&region=us-east-1&replicas=1&sparseElements=0&sparseVectors=0&storageOptimized=false&storageRAMCachePercentage=35&vectors=100000).
+- Explains billable resources and the timing of postpaid monthly charges. [Qdrant Cloud billing docs](https://qdrant.tech/documentation/cloud-pricing-payments/).
+
+Pricing checked on 2026-12-11.
+
+## Related guide
+
+See [Usage-based pricing](/cookbooks/billing-recipes/usage-based-pricing) to configure a price for a measured resource.

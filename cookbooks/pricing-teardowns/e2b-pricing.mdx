@@ -1,0 +1,238 @@
+---
+title: "Can Flexprice Handle E2B's Pricing?"
+sidebarTitle: "E2B Pricing"
+description: "Model E2B's Hobby sandbox CPU and RAM usage in Flexprice"
+---
+
+E2B runs isolated cloud sandboxes for applications that execute code. The Hobby plan charges for allocated CPU and RAM by the second while a sandbox is running.
+
+<Frame caption="E2B plan comparison from the official site, 2026-12-11. This guide models only Hobby sandbox CPU and RAM usage.">
+  <img src="/images/pricing-teardowns/e2b/e2b-plan-comparison-2026-12-11.png" alt="E2B Hobby, Pro, and Enterprise pricing cards with the Hobby usage credit" />
+</Frame>
+
+<Frame caption="E2B vCPU rates from the official site, 2026-12-11. This guide models only Hobby sandbox CPU and RAM usage.">
+  <img src="/images/pricing-teardowns/e2b/e2b-vcpu-rates-2026-12-11.png" alt="E2B vCPU rates showing $0.000014 per second for one vCPU" />
+</Frame>
+
+<Frame caption="E2B RAM rates from the official site, 2026-12-11. This guide models only Hobby sandbox CPU and RAM usage.">
+  <img src="/images/pricing-teardowns/e2b/e2b-ram-rates-2026-12-11.png" alt="E2B RAM rates showing $0.0000045 per second for 1 GiB" />
+</Frame>
+
+[View the official pricing page](https://e2b.dev/pricing).
+
+This example covers Hobby compute for one USD workspace with a payment method and no credits remaining.
+
+The worked bill excludes the one-time usage credit, card-verification credits, add-ons, storage, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Cloud sandbox infrastructure |
+| Buyer | Application and AI infrastructure developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Allocated vCPU-seconds and GiB-seconds are separate quantities; Monthly usage charged in arrears |
+
+## What E2B charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Hobby access | $0 monthly base fee and $100 in one-time usage credits | Keep credits separate from compute prices |
+| Hobby continuous runtime | Up to one hour per running interval | Keep each sample run within the Hobby limit |
+| CPU | $0.000014 per vCPU-second | Sum allocated vCPUs multiplied by running seconds |
+| RAM | $0.0000045 per GiB-second | Sum allocated GiB multiplied by running seconds |
+| Stopped time | Paused and killed sandboxes do not incur compute charges | Exclude non-running time from both quantities |
+| Billing timing | Previous month's usage is charged at the beginning of the month | Bill both meters in arrears |
+
+## Design takeaways
+
+1. **Rate resource time by allocation.** A 2-vCPU sandbox running for 10 seconds uses 20 vCPU-seconds even if its CPUs sit idle. Capture allocation and running time together. [Published terms](https://docs.e2b.dev/faq/calculate-sandbox-price).
+2. **Use separate meters for CPU and RAM.** Two workloads can use the same CPU time and different amounts of memory. Separate quantities let customers reconcile each charge against the allocations. [Published terms](https://docs.e2b.dev/faq/calculate-sandbox-price).
+
+## How E2B's pricing maps to Flexprice
+
+| E2B concept | Flexprice configuration |
+| --- | --- |
+| Allocated CPU (vCPU-seconds) | Monthly SUM of `vcpu_seconds`, with $0.000014 per unit billed in arrears |
+| Allocated memory (GiB-seconds) | Monthly SUM of `gib_seconds`, with $0.0000045 per unit billed in arrears |
+
+Measure eligible running intervals upstream, split any interval that spans billing periods, and multiply its duration by its allocated resources. Sum the two resource quantities separately for the workspace.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "E2B Hobby sandbox CPU and RAM usage example",
+  "lookup_key": "e2b_pricing_example",
+  "description": "Hobby compute for one USD workspace with a payment method and no credits remaining"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each feature's meter ID.
+
+**Allocated CPU (vCPU-seconds)**
+
+```json
+{
+  "name": "Allocated CPU (vCPU-seconds)",
+  "lookup_key": "e2b_cpu_summary_vcpu_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Allocated CPU (vCPU-seconds)",
+    "event_name": "e2b_cpu_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "vcpu_seconds"
+    }
+  }
+}
+```
+
+**Allocated memory (GiB-seconds)**
+
+```json
+{
+  "name": "Allocated memory (GiB-seconds)",
+  "lookup_key": "e2b_ram_summary_gib_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Allocated memory (GiB-seconds)",
+    "event_name": "e2b_ram_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gib_seconds"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Allocated CPU (vCPU-seconds)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_e2b_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Allocated CPU (vCPU-seconds)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_e2b_cpu_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.000014"
+}
+```
+
+**Allocated memory (GiB-seconds)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_e2b_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Allocated memory (GiB-seconds)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_e2b_ram_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.0000045"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_e2b_example",
+  "plan_id": "plan_e2b_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_e2b_cpu_example",
+    "price_e2b_ram_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Allocated CPU (vCPU-seconds)**
+
+```json
+{
+  "event_name": "e2b_cpu_summary",
+  "event_id": "evt_e2b_cpu_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_e2b_example",
+  "properties": {
+    "vcpu_seconds": "40000"
+  }
+}
+```
+
+**Allocated memory (GiB-seconds)**
+
+```json
+{
+  "event_name": "e2b_ram_summary",
+  "event_id": "evt_e2b_ram_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_e2b_example",
+  "properties": {
+    "gib_seconds": "20000"
+  }
+}
+```
+
+## Worked bill
+
+Suppose ten runs each allocate 2 vCPUs and 1 GiB of RAM for 2,000 billable seconds in January. They total 20,000 running seconds.
+
+- CPU: 20,000 × 2 × $0.000014 = $0.56.
+- RAM: 20,000 × 1 × $0.0000045 = $0.09.
+
+With no credits remaining, the modeled January compute line items total **$0.65**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Shows the Hobby credit and the CPU and RAM rates by resource allocation. [E2B pricing](https://e2b.dev/pricing).
+- Explains payment timing and what happens when credits run out. [E2B billing docs](https://docs.e2b.dev/billing).
+- Defines billable running time and the formula for allocated CPU and RAM. [E2B sandbox calculation guide](https://docs.e2b.dev/faq/calculate-sandbox-price).
+
+Pricing checked on 2026-12-11.
+
+## Related guide
+
+See [Usage-based pricing](/cookbooks/billing-recipes/usage-based-pricing) to configure a meter for each resource.

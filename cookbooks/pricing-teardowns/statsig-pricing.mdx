@@ -1,0 +1,199 @@
+---
+title: "Can Flexprice Handle Statsig's Pricing?"
+sidebarTitle: "Statsig Pricing"
+description: "Model Statsig's Pro monthly platform fee and Metered Events in Flexprice"
+---
+
+Statsig provides feature flags, experimentation, and product analytics. Its Pro plan charges a monthly platform fee for one project and bills for Metered Events beyond the included volume.
+
+<Frame caption="Statsig plan comparison from the official site, 2026-12-11. This guide models only Pro monthly platform fee and Metered Events.">
+  <img src="/images/pricing-teardowns/statsig/statsig-plan-comparison-2026-12-11.png" alt="Statsig Developer, Pro, and Enterprise cards showing Pro at $150 per month and 5 million included events" />
+</Frame>
+
+[View the official pricing page](https://www.statsig.com/pricing).
+
+This example covers one self-serve Pro project in USD, including the platform fee and the Metered Events charge for a full calendar month.
+
+The worked bill excludes session replay or other product charges, additional projects, negotiated contracts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid; Subscription; Usage-based |
+| Industry | Product experimentation and analytics |
+| Buyer | Product and engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Fixed monthly platform fee in advance; Per-project included Metered Events; Previous-period usage overage |
+
+## What Statsig charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro platform fee | $150 per month for one project | Create a fixed subscription charge in advance |
+| Metered Events | 5 million included per month, then $0.05 per 1,000 additional events | Apply the included tier once per project subscription |
+| Event eligibility | Qualifying exposures, logged events, ingested metrics, and custom metrics can count. Some exposure events are deduplicated. | Determine billable counts before sending them to the meter |
+| Billing timing | The next bill combines the upcoming platform fee and the prior month's overage | Bill usage in arrears on the same monthly subscription |
+
+## Design takeaways
+
+1. **Keep project allowances separate.** Apply the free tier once for each Pro project. Pooling events across projects can make a busy project use another project's unused allowance. [Published terms](https://www.statsig.com/pricing).
+2. **Use metered events as the billing input.** A raw SDK call count can include flag checks that produce no billable exposure. Use the already classified and deduplicated count for rating. [Published terms](https://www.statsig.com/pricing).
+
+## How Statsig's pricing maps to Flexprice
+
+| Statsig concept | Flexprice configuration |
+| --- | --- |
+| Pro platform fee | Fixed monthly price of $150.00 USD in advance |
+| Metered Events (thousands) | Monthly SUM of `metered_event_thousands`, with 5,000 included units, then $0.05 per unit billed in arrears |
+
+Create a separate subscription for each project. The sample reports exactly 6,000 groups of 1,000 already classified Metered Events for one project. Confirm how partial units are rated before extending the example to counts that are not exact multiples of 1,000.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Statsig Pro monthly platform fee and Metered Events example",
+  "lookup_key": "statsig_pricing_example",
+  "description": "one self-serve Pro project in USD, including the platform fee and the Metered Events charge for a full calendar month"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each feature's meter ID.
+
+**Metered Events (thousands)**
+
+```json
+{
+  "name": "Metered Events (thousands)",
+  "lookup_key": "statsig_events_summary_metered_event_thousands",
+  "type": "metered",
+  "meter": {
+    "name": "Metered Events (thousands)",
+    "event_name": "statsig_events_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "metered_event_thousands"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Pro platform fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_statsig_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Pro platform fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "150.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Metered Events (thousands)**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_statsig_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Metered Events (thousands)",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_statsig_events_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 5000,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.05"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_statsig_example",
+  "plan_id": "plan_statsig_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_statsig_platform_example",
+    "price_statsig_events_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Metered Events (thousands)**
+
+```json
+{
+  "event_name": "statsig_events_summary",
+  "event_id": "evt_statsig_events_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_statsig_example",
+  "properties": {
+    "metered_event_thousands": "6000"
+  }
+}
+```
+
+## Worked bill
+
+The January 1 opening invoice is **$150.00** for January. The project records 6,000,000 qualifying Metered Events in January. After the 5,000,000 included, 1,000,000 remain, or 1,000 units of 1,000 events. The January usage charge is 1,000 × $0.05 = $50.00.
+
+The February 1 invoice contains the **$50.00 January usage charge** and the **$150.00 February platform fee**, for **$200.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. If you activate the subscription at its start, Flexprice can issue the opening platform invoice immediately. Inspect it before collecting payment. At renewal, check that the new platform fee and the previous month's usage are shown for their respective periods.
+
+## Pricing sources
+
+- Shows the Pro price, project scope, Metered Events definition, and when base and usage charges are billed. [Statsig pricing and billing FAQ](https://www.statsig.com/pricing).
+- Explains how Statsig instruments feature checks and custom events. [Statsig product FAQ](https://docs.statsig.com/faq).
+
+Pricing checked on 2026-12-11.
+
+## Related guide
+
+See [Hybrid pricing](/cookbooks/billing-recipes/hybrid-pricing) to combine an advance platform fee and usage in arrears.
