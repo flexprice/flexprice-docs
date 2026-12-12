@@ -220,6 +220,31 @@ curl -X POST https://us.api.flexprice.io/v1/subscriptions \
   }'
 ```
 
+## Edit an ongoing trial
+
+Select **Edit trial** from the subscription row's actions menu or from the menu at the top of the subscription detail page. You can also select it in the **In trial** banner on the **Overview** tab.
+
+The subscription must be **Trialing**, have both trial dates, and not be scheduled for cancellation. You can't change the trial while a checkout session for the subscription is open. For an inherited subscription, edit the parent's trial instead. Its inherited subscriptions follow the new end.
+
+* **Change the end date:** Pick a different date and select **Save trial**. You can shorten or extend the trial, but its new end must still be in the future and can't fall after the subscription's end. The console keeps the current time of day for the new date.
+* **End the trial now:** Select **End trial now** to start the first billing period and raise its invoice immediately. The same [trial-end payment behavior](#what-happens-at-trial-end) applies.
+
+To change a charge's price or quantity, wait until the subscription is active. Editing the trial doesn't edit its charges.
+
+To make the same change through the API, use [Execute subscription modification](/api-reference/subscriptions/execute-subscription-modification) with `type: "trial_end"`. In this example, replace `new_trial_end` with a future timestamp within the subscription term:
+
+```json
+{
+  "type": "trial_end",
+  "trial_end_params": {
+    "action": "scheduled_date",
+    "new_trial_end": "2027-06-15T00:00:00Z"
+  }
+}
+```
+
+To end the trial immediately, set `trial_end_params` to `{"action": "immediate"}`.
+
 ## What Happens at Trial End
 
 Trial end is detected automatically. When `trial_end <= now`:
@@ -317,7 +342,7 @@ For information on configuring webhook endpoints, see [Webhooks](/docs/webhook/w
 | Zero-amount trial-end invoice                   | Subscription auto-activates immediately without waiting for a payment event.                                                                            |
 | Trial-start **`$0`** invoice                    | Always created for **`trialing`** creates; **`SUBSCRIPTION_TRIAL_START`** stays visible (not **`SKIPPED`**) unlike other **`$0`** subscription invoices |
 | Inherited (child) subscriptions                 | Trial status cascades from parent. Children are not processed independently.                                                                            |
-| Re-trialing                                     | Not supported. Each subscription has one trial window. To extend a trial, cancel and recreate the subscription.                                         |
+| Restarting an ended trial                      | Not supported. You can [edit an ongoing trial](#edit-an-ongoing-trial), but you can't start a new trial on the same subscription.                       |
 
 ## Best Practices
 
