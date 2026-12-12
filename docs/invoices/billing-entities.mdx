@@ -21,7 +21,7 @@ flowchart LR
 ```
 
 - **Shared catalog:** plans, prices, features and meters are environment-wide and shared by every entity. Only the seller on the invoice differs.
-* **Customer assignment:** set `billing_entity_id` when you create the customer. Use the [billing entity change endpoint](#move-customers-between-billing-entities) to correct the assignment later.
+* **Customer assignment:** choose a billing entity when you create the customer. You can [move the customer to a different entity](#move-customers-between-billing-entities) later from the dashboard or API.
 - **Seller details:** the invoice, its PDF and the hosted invoice page show the entity's `name` and `billing_details` as the seller.
 - **Invoice numbering:** each entity has its own `invoice_number_prefix`, and each prefix keeps its own sequence, for example `ACME-202611-00003` and `ACIN-202611-00001` in the same month.
 - **Default tax rates:** tax rates associated with an entity are applied to every new customer of that entity.
@@ -231,7 +231,7 @@ curl -X POST https://us.api.flexprice.io/v1/customers \
   }'
 ```
 
-The standard customer update still rejects `billing_entity_id` with `400`. If you see this message, use the dedicated endpoint below instead:
+The standard customer update still rejects `billing_entity_id` with `400`. If you see this message, use one of the [move options below](#move-customers-between-billing-entities) instead:
 
 ```json
 {
@@ -246,16 +246,29 @@ The standard customer update still rejects `billing_entity_id` with `400`. If yo
 
 ### Move customers between billing entities
 
-Use `POST /v1/customers/{id}/billing-entity` to move an active customer to another billing entity in the same environment. Billing entities must be enabled and your API key must have customer write access. This change is API-only. The dashboard lets you choose an entity when creating a customer, not when editing one.
+You can move an active customer to another billing entity in the same environment from the dashboard or API. Billing entities must be enabled in that environment. The move has the same effects either way:
 
 * **Customers:** Moving a parent also moves customers billed through its [grouped](/docs/subscriptions/billing-workflows/grouped-invoicing) or [delegated](/docs/subscriptions/billing-workflows/delegated-invoicing) subscriptions, including nested billing children. Canceled subscriptions and inheritance-only links don't count. Move the billing parent rather than a child if the parent would otherwise stay in a different entity. A move is rejected if it would split another billing group.
 * **Checkout:** A move is rejected while the customer or any child being moved has an initiated or pending checkout session. Wait until those sessions are no longer active before trying again.
 * **Invoices:** Drafts without an invoice number or saved seller details move with those customers. Finalized, voided, and skipped invoices keep their original entity.
-* **Tax rates:** Omit `reassign_tax_rates` or set it to `false` to keep existing customer tax rates. Set it to `true` to replace them with the target entity's auto-apply defaults for each customer that moves.
+* **Tax rates:** Existing customer tax rates stay in place unless you choose to replace them. Replacing them applies the target entity's auto-apply tax rates to each customer that moves.
 
 <Warning>
-  This request performs the move. There is no dry-run option. Saved payment methods do not move. Add a payment method under the new entity before the next automatic charge.
+  Confirming the move applies it. There is no dry run in the dashboard or API. Saved payment methods do not move. Add a payment method under the new entity before the next automatic charge.
 </Warning>
+
+#### Move from the dashboard
+
+The action appears on an active customer's detail page when their current entity is listed and the environment has at least one other billing entity. It is not part of the customer edit form.
+
+1. Go to **Customers** and open the customer.
+2. Open the **Customer actions** menu and select **Change billing entity**.
+3. In **New billing entity**, choose the target entity. To replace existing customer tax rates, turn on **Replace tax rates with the new entity's defaults**. The switch is off by default.
+4. Select **Change billing entity** to apply the move. The confirmation shows how many draft invoices moved and lists the IDs of any customers that moved with this one. If the move is rejected, the dialog stays open and shows an error.
+
+#### Move from the API
+
+Send `POST /v1/customers/{id}/billing-entity` with an API key that has customer write access. Set `reassign_tax_rates` to `true` to replace tax rates, or omit it or set it to `false` to keep them.
 
 For example, to move a customer to Acme Cloud India and use that entity's default tax rates:
 
