@@ -3,7 +3,7 @@ title: "Billing Entities"
 description: "Invoice from several legal companies in one environment, each with its own seller details, invoice number series, default tax rates and payment connections"
 ---
 
-A billing entity is the legal company that issues an invoice. Billing entities let one Flexprice environment invoice from several companies, for example a US parent and an Indian subsidiary, each with its own seller details, invoice number series, default tax rates and payment connections. Every customer is assigned to exactly one billing entity, and all of that customer's invoices are issued by it.
+A billing entity is the legal company that issues an invoice. Billing entities let one Flexprice environment invoice from several companies, for example a US parent and an Indian subsidiary, each with its own seller details, invoice number series, default tax rates and payment connections. Each customer is assigned to one billing entity at a time. If the customer moves, issued invoices keep their original entity.
 
 <Frame>![Billing entities list in Settings showing three entities with their invoice prefixes and countries](/images/docs/invoices/billing-entities/entity-list.png)</Frame>
 
@@ -21,11 +21,11 @@ flowchart LR
 ```
 
 - **Shared catalog:** plans, prices, features and meters are environment-wide and shared by every entity. Only the seller on the invoice differs.
-- **Customer assignment:** a customer's `billing_entity_id` is set when the customer is created and can't be changed afterwards.
+* **Customer assignment:** choose a billing entity when you create the customer. You can [move the customer to a different entity](#move-customers-between-billing-entities) later from the dashboard or API.
 - **Seller details:** the invoice, its PDF and the hosted invoice page show the entity's `name` and `billing_details` as the seller.
 - **Invoice numbering:** each entity has its own `invoice_number_prefix`, and each prefix keeps its own sequence, for example `ACME-202611-00003` and `ACIN-202611-00001` in the same month.
 - **Default tax rates:** tax rates associated with an entity are applied to every new customer of that entity.
-- **Connections:** each entity owns its own payment and accounting connections. Payments and syncs for a customer use only the connections of the customer's entity. See [Integrations for Billing Entities](/integrations/billing-entities).
+* **Connections:** each entity owns its own payment and accounting connections. Invoice payments use the invoice's entity, even if the customer has moved to another entity. See [Integrations for Billing Entities](/integrations/billing-entities).
 - **Environment scope:** billing entities are enabled per environment, so you can try them in a sandbox before production.
 
 ## Turning On Billing Entities
@@ -213,7 +213,7 @@ curl -X POST https://us.api.flexprice.io/v1/taxes/associations \
 
 ## Assigning Customers
 
-Set `billing_entity_id` when you create the customer. If it's omitted, the customer is assigned to the default entity. The field can't be changed after creation.
+Set `billing_entity_id` when you create the customer. If it's omitted, the customer is assigned to the default entity.
 
 In the dashboard, select the entity in the **Billing entity** field of the new customer form. The default entity is preselected.
 
@@ -231,7 +231,7 @@ curl -X POST https://us.api.flexprice.io/v1/customers \
   }'
 ```
 
-Sending `billing_entity_id` on a customer update returns `400`:
+The standard customer update still rejects `billing_entity_id` with `400`. If you see this message, use one of the [move options below](#move-customers-between-billing-entities) instead:
 
 ```json
 {
@@ -244,9 +244,51 @@ Sending `billing_entity_id` on a customer update returns `400`:
   To invoice the same buyer from two entities, create one customer per entity with different `external_id` values.
 </Note>
 
+### Move customers between billing entities
+
+You can move an active customer to another billing entity in the same environment from the dashboard or API. Billing entities must be enabled in that environment. The move has the same effects either way:
+
+* **Customers:** Moving a parent also moves customers billed through its [grouped](/docs/subscriptions/billing-workflows/grouped-invoicing) or [delegated](/docs/subscriptions/billing-workflows/delegated-invoicing) subscriptions, including nested billing children. Canceled subscriptions and inheritance-only links don't count. Move the billing parent rather than a child if the parent would otherwise stay in a different entity. A move is rejected if it would split another billing group.
+* **Checkout:** A move is rejected while the customer or any child being moved has an initiated or pending checkout session. Wait until those sessions are no longer active before trying again.
+* **Invoices:** Drafts without an invoice number or saved seller details move with those customers. Finalized, voided, and skipped invoices keep their original entity.
+* **Tax rates:** Existing customer tax rates stay in place unless you choose to replace them. Replacing them applies the target entity's auto-apply tax rates to each customer that moves.
+
+<Warning>
+  Confirming the move applies it. There is no dry run in the dashboard or API. Saved payment methods do not move. Add a payment method under the new entity before the next automatic charge.
+</Warning>
+
+#### Move from the dashboard
+
+The action appears on an active customer's detail page when their current entity is listed and the environment has at least one other billing entity. It is not part of the customer edit form.
+
+1. Go to **Customers** and open the customer.
+2. Open the **Customer actions** menu and select **Change billing entity**.
+3. In **New billing entity**, choose the target entity. To replace existing customer tax rates, turn on **Replace tax rates with the new entity's defaults**. The switch is off by default.
+4. Select **Change billing entity** to apply the move. The confirmation shows how many draft invoices moved and lists the IDs of any customers that moved with this one. If the move is rejected, the dialog stays open and shows an error.
+
+#### Move from the API
+
+Send `POST /v1/customers/{id}/billing-entity` with an API key that has customer write access. Set `reassign_tax_rates` to `true` to replace tax rates, or omit it or set it to `false` to keep them.
+
+For example, to move a customer to Acme Cloud India and use that entity's default tax rates:
+
+```bash
+curl -X POST https://us.api.flexprice.io/v1/customers/cust_01M54AS62HS718D2Z5JB81HJDE/billing-entity \
+  -H "x-api-key: <API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "billing_entity_id": "be_01M75QYPFKPRQKKAW2SV8BQRB9",
+    "reassign_tax_rates": true
+  }'
+```
+
+A successful move returns `200` with `changed: true`, the updated `customer`, the source and target entity IDs (`from_billing_entity_id` and `to_billing_entity_id`), `child_customer_ids`, `moved_draft_invoice_count`, and `warnings`. If the customer is already in the target entity, the response has `changed: false` and nothing is moved or reassigned.
+
+After the move, Flexprice attempts [outbound customer sync](/integrations/billing-entities#payments-and-sync-after-a-customer-moves) on the new entity's supported connections. A successful move does not confirm that provider sync has finished.
+
 ## Invoices
 
-An invoice's `billing_entity_id` is taken from its customer when the invoice is created and doesn't change.
+An invoice's `billing_entity_id` is taken from its customer when the invoice is created. Moving the customer can move eligible drafts, but does not change the entity on an issued invoice.
 
 - **Invoice number:** assigned at finalization from the entity's prefix and sequence.
 - **Seller details:** at finalization, Flexprice saves the entity's `name` and `billing_details` on the invoice as `billing_entity`. The PDF, the hosted invoice page and [invoice emails](/docs/invoices/email-notifications) use this saved copy, so later edits to the entity don't change issued invoices.
@@ -305,7 +347,6 @@ curl "https://us.api.flexprice.io/v1/invoices?billing_entity_id=be_01M75QYPFKPRQ
 <Warning>
   - Turning on billing entities is irreversible.
   - Billing entities can't be deleted, and the default entity can't be changed.
-  - A customer's `billing_entity_id` can't be changed after creation.
   - Billing entities work only with Flexprice's built-in tax calculation, which uses the tax rates you set up in Flexprice. Stripe Tax and other external tax engines are not supported yet. If the environment uses one, turn it off before you turn on billing entities.
 </Warning>
 
