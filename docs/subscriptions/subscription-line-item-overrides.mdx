@@ -1,6 +1,6 @@
 ---
 title: "Subscription Line Item Overrides"
-description: "Add, update, or remove individual charges on a live subscription, and push plan pricing changes to existing subscribers using the price sync workflow."
+description: "Add charges to draft or active subscriptions, update live charges, and push plan pricing changes using price sync."
 ---
 
 A subscription's line items are the actual billing records — one per price. After a subscription is live, you can add new line items, update existing ones, remove them, or push plan-level pricing changes to all subscribers using the price sync workflow.
@@ -25,10 +25,10 @@ Each line item on a subscription:
 
 ## Adding a Line Item
 
-Use this when you want to add a charge that wasn't part of the original subscription — for example, an add-on price or a usage meter you've just enabled.
+Use [Create subscription line item](/api-reference/subscriptions/create-subscription-line-item) to add a charge to an active or draft subscription.
 
 ```
-POST /subscriptions/{id}/line-items
+POST /v1/subscriptions/{id}/lineitems
 ```
 
 ```json
@@ -41,10 +41,11 @@ POST /subscriptions/{id}/line-items
 
 If the price is usage-based, `quantity` is automatically set to `0` — usage is computed from metered events.
 
+Adding a charge to a draft does not create a proration invoice. At activation, Flexprice uses the subscription's proration behavior and moves charges that inherited the draft's start to the activation start date. A later line-item or catalog price start still applies. For example, if a draft created December 5 is activated with a November 1 start, a charge that inherited December 5 moves to November 1. A charge explicitly scheduled for February 1 stays on February 1.
 
 ## Updating a Line Item
 
-Use this to change the pricing or quantity of an existing line item.
+Use this to change the pricing or quantity of an existing line item on an active subscription.
 
 ```
 PUT /subscriptions/lineitems/{id}
@@ -224,7 +225,7 @@ Sync uses the plan price's dates directly: `start_date = price.start_date`, `end
 |-----------|---------------|
 | Give one customer a different rate at subscription creation | [Plan price override](/docs/subscriptions/plan-price-overrides) |
 | Change pricing for all subscribers on a plan | Update plan price → run price sync |
-| Add a new charge to one live subscription | `POST /subscriptions/{id}/line-items` |
+| Add a new charge to one active or draft subscription | `POST /v1/subscriptions/{id}/lineitems` |
 | Add a new price to a plan and push to all subscribers | Add price to plan → run price sync |
 | Remove a charge from one subscription | `DELETE /subscriptions/{id}/line-items/{id}` |
 | Remove a price from a plan and stop billing everyone | Set `price.end_date` → run price sync |
