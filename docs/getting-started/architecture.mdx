@@ -123,9 +123,11 @@ The most latency-sensitive question in usage billing is *does this customer have
 
 ### How balances are computed
 
-Balances are never stored as a separate mutable number — they are derived from usage in ClickHouse. Every incoming event is rolled up into materialized views and pre-aggregated tables, so the current balance is a fast aggregation query rather than a running counter that can drift.
+Flexprice calculates the [Ongoing Balance](/docs/wallet/balance-types#ongoing-balance) from the wallet's settled balance, current-period usage charges, and any pending invoice amounts that count toward the balance.
 
-The **fetch-balance API** lets the caller decide the freshness it needs. Rather than a fixed server-side TTL, the caller specifies a maximum acceptable age per request: if the cached value is within that age it is returned immediately from cache; if it is staler, the value is recomputed from ClickHouse. Critical surfaces — the billing page, the customer portal — always read the live value.
+For tenants with usage rollups enabled, eligible wallet calculations combine daily usage totals stored in PostgreSQL, recent usage in Redis, and ClickHouse reads for gaps or partial days. Each subscription line item is priced using only the usage that falls within its effective dates in the billing period. For example, if a plan price change takes effect at noon UTC on a day that's already been rolled up, Flexprice reads that day's usage on either side of noon from ClickHouse and applies the old and new prices separately.
+
+When a wallet calculation cannot use the rollup, it reads current-period usage from ClickHouse. Invoice calculations do not use the wallet rollup.
 
 ### Push-based alerts
 
@@ -143,7 +145,7 @@ Balance freshness describes how recently ingested usage is reflected in a return
 
 | Deployment | Freshness commitment | How |
 | --- | --- | --- |
-| **Flexprice Cloud** | As specified in your agreement, where applicable | Usage is processed asynchronously. The fetch-balance API uses the maximum acceptable cache age supplied by the caller to decide whether to return a cached value or recompute it from ClickHouse. |
+| **Flexprice Cloud** | As specified in your agreement, where applicable | Usage is processed asynchronously. For wallet reads that accept a maximum cache age, Flexprice tries to recompute the balance if the cached value is missing or older than that age. |
 | **Enterprise (dedicated)** | Tuned to the requirements specified in your agreement | Ingestion parallelism and ClickHouse compute can be scaled to meet the deployment's freshness requirements. |
 
 ## Service-level agreements
