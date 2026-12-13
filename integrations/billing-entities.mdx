@@ -1,9 +1,9 @@
 ---
 title: "Integrations for Billing Entities"
-description: "Connect payment and accounting providers per billing entity, so each customer's payments and syncs use the connection of the entity that bills them"
+description: "Connect payment and accounting providers per billing entity and see which entity handles payments and syncs"
 ---
 
-With [billing entities](/docs/invoices/billing-entities) turned on, every connection (a linked Stripe, Razorpay, QuickBooks or other provider account) is owned by one billing entity. Flexprice picks the connection for each operation from the customer's billing entity. Card charges, payment links, saved payment methods and customer, invoice and subscription syncs use only connections owned by that entity, and never fall back to another entity's connection.
+With [billing entities](/docs/invoices/billing-entities) turned on, each payment or accounting connection is owned by one billing entity. Flexprice chooses the entity for the operation and does not fall back to another entity's connection.
 
 <Frame>![Stripe integration page listing each billing entity and the Stripe connection it uses](/images/docs/integrations/billing-entities/provider-entities.png)</Frame>
 
@@ -15,9 +15,11 @@ Which connection Flexprice uses depends on the operation:
 
 | Operation | Connection used |
 | --- | --- |
-| Card charges, payment links, checkout | The customer's entity's connection for that provider |
+| Invoice card charges and payment links | The provider connection of the entity on the invoice |
+| Payments directly against a customer and checkout setup | The provider connection of the customer's current entity |
 | Saved payment methods (list, charge, delete, set default) | The customer's entity's connection |
-| Customer, invoice and subscription sync | The customer's entity's connection. Skipped if the entity has no connection for the provider. |
+| Customer and subscription sync | The customer's entity's connection. Skipped if the entity has no connection for the provider. |
+| Invoice sync | The invoice's entity's connection. Skipped if the entity has no connection for the provider. |
 | Plan, price and add-on sync | Every connection of the provider, because the catalog is shared by all entities |
 | Refunds | The connection that took the original payment, recorded on the payment as `connection_id` |
 | Incoming webhooks | The connection named in the webhook URL's `?connection=` parameter |
@@ -105,9 +107,11 @@ The URL without `?connection=` keeps routing to the default entity's connection,
   Register the URL with `?connection=` for every non-default entity. Events from a non-default entity's provider account sent to the URL without it are verified against the default entity's signing secret and rejected.
 </Warning>
 
-## Payments Use the Customer's Entity
+## Payments and Sync After a Customer Moves
 
-A payment can only go through a provider that the customer's billing entity has connected. Requesting any other provider returns `400`:
+After you [change a customer's billing entity](/docs/invoices/billing-entities#move-customers-between-billing-entities), new invoices use the new entity. Payments on an issued invoice still use the entity that issued it. For example, when a customer moves from Acme Cloud US to Acme Cloud India, a payment link for their existing US invoice still uses the US entity's provider connection. If automatic subscription cancellation needs to void an overdue invoice in Stripe, it also uses the connection of the entity that issued that invoice.
+
+If the entity on the invoice has no connection for the requested provider, the payment request returns `400`:
 
 ```bash
 curl -X POST https://us.api.flexprice.io/v1/payments \
@@ -131,9 +135,9 @@ curl -X POST https://us.api.flexprice.io/v1/payments \
 }
 ```
 
-If an entity has no payment connection, automatic charges are skipped for its customers and their invoices stay pending. You can still record payments manually.
+If the invoice's entity has no payment connection, automatic charges are skipped and the invoice stays pending. You can still record payments manually.
 
-Saved payment methods exist only in the provider account where they were created, so a customer's saved cards are always read and charged through their entity's connection.
+Flexprice clears cached provider customer IDs on the moved customer and attempts customer sync on the new entity's supported connections, such as Stripe and Chargebee, when outbound customer sync is enabled. Provider sync runs after the move and does not roll it back if sync fails. Saved payment methods stay in the provider account where they were created. Collect a payment method under the new entity before the next automatic charge.
 
 ## Changing an Entity's Provider Account
 
