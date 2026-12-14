@@ -1,0 +1,187 @@
+---
+title: "Can Flexprice Handle Make's Pricing?"
+sidebarTitle: "Make Pricing"
+description: "Model Make's Core monthly at 10,000 credits in Flexprice"
+---
+
+Make meters work in its automation scenarios in credits. With monthly billing selected, the 10,000-credit Core plan costs $16 per month. Most module actions use one credit, while some features use a different rate.
+
+<Frame caption="Make monthly plan comparison from the official site, 2026-12-14. This guide models only Core monthly at 10,000 credits.">
+  <img src="/images/pricing-teardowns/make/make-plan-comparison-2026-12-14.png" alt="Make Free, Core, Pro, Teams, and Enterprise cards with Monthly billing and 10,000 credits selected, showing Core at $16 per month" />
+</Frame>
+
+[View the official pricing page](https://www.make.com/pricing).
+
+This example covers one Core account on the USD monthly plan with 10,000 credits, using only standard actions that cost one credit each.
+
+The worked bill excludes annual billing, extra-credit purchases, dynamically rated actions, other credit tiers, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | Workflow automation |
+| Buyer | Operations teams; Automation builders |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly base charge; 10,000 credits per billing period; Eligible actions consume credits |
+
+## What Make charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Core at 10,000 credits | $16 per month with Monthly billing selected | One fixed USD monthly price |
+| Renewal | The monthly billing date follows the subscription anniversary | Align the quantity grant with the subscription period |
+| Standard workflow actions | A standard action can consume one credit, and some modules use dynamic credit rates | Sum rated credits after applying the module's credit rules |
+| Extra credits | Extra credits can be purchased when needed | Keep purchases outside the fixed Core price |
+
+## Design takeaways
+
+1. **Keep the price and allowance in separate fields.** The Core price buys a period of access with an assigned credit quantity. A fixed price plus a quantity grant keeps the invoice amount independent of how many of those credits the account uses. [Published terms](https://help.make.com/monthly-and-annual-subscriptions).
+2. **Rate actions before consuming the allowance.** A workflow execution can run several modules, and certain modules have dynamic rates. Emit rated credit quantities so the meter can accept both one-credit actions and higher-credit actions without changing the plan price. [Published terms](https://help.make.com/credits).
+
+## How Make's pricing maps to Flexprice
+
+| Make concept | Flexprice configuration |
+| --- | --- |
+| Automation credits | Monthly SUM of `credit_units` with a 10,000-unit quantity grant |
+| Core monthly plan fee | Fixed monthly price of $16.00 USD in advance |
+
+Use one subscription for the paying account. The sample summarizes actions at one credit each. For actions that can consume more, calculate the credit weight before reporting it. If your application enforces a no-top-up limit, check or reserve the remaining credit balance before executing more work.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Make Core monthly at 10,000 credits example",
+  "lookup_key": "make_pricing_example",
+  "description": "one Core account on the USD monthly plan with 10,000 credits, using only standard actions that cost one credit each"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Automation credits**
+
+```json
+{
+  "name": "Automation credits",
+  "lookup_key": "make_credits_summary_credit_units",
+  "type": "metered",
+  "meter": {
+    "name": "Automation credits",
+    "event_name": "make_credits_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "credit_units"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Automation credits**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_make_example",
+  "feature_id": "feat_make_credits_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "10000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Core monthly plan fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_make_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Core monthly plan fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "16.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_make_example",
+  "plan_id": "plan_make_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_make_core_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Automation credits**
+
+```json
+{
+  "event_name": "make_credits_summary",
+  "event_id": "evt_make_credits_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_make_example",
+  "properties": {
+    "credit_units": "7800"
+  }
+}
+```
+
+## Worked bill
+
+At the start of January, one Core subscription costs **$16.00**. During the month, 7,800 eligible actions at one credit each use 7,800 credits and leave 2,200 of the 10,000 included. The sample has no extra-credit purchases, so January's plan charge stays **$16.00**. A fresh allowance applies on the next monthly anniversary.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Monthly Core rate on the 10,000-credit selection and plan comparison. [Make pricing](https://www.make.com/pricing).
+- Monthly billing anniversary and allotment rules. [Make subscription periods](https://help.make.com/monthly-and-annual-subscriptions).
+- Credit consumption by action and extra-credit purchases. [Make credit definitions](https://help.make.com/credits).
+
+Pricing checked on 2026-12-14.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

@@ -1,0 +1,240 @@
+---
+title: "Can Flexprice Handle Honeycomb's Pricing?"
+sidebarTitle: "Honeycomb Pricing"
+description: "Model Honeycomb's 2026 Pro monthly entry tier in Flexprice"
+---
+
+Honeycomb Pro starts at $150 per month for 50 million events and 250 million time series data points. The two usage dimensions have separate capacities, and the monthly plan fee is prepaid.
+
+<Frame caption="Honeycomb plan comparison from the official site, 2026-12-14. This guide models only 2026 Pro monthly entry tier.">
+  <img src="/images/pricing-teardowns/honeycomb/honeycomb-plan-comparison-2026-12-14.png" alt="Honeycomb Free, Pro, and Enterprise cards showing Pro starting at $150 per month" />
+</Frame>
+
+<Frame caption="Honeycomb entry capacity and price breakdown from the official site, 2026-12-14. This guide models only 2026 Pro monthly entry tier.">
+  <img src="/images/pricing-teardowns/honeycomb/honeycomb-pro-starting-capacity-2026-12-14.png" alt="Honeycomb pricing breakdown showing entry Pro at $150 for 50 million events and 250 million time series data points" />
+</Frame>
+
+[View the official pricing page](https://www.honeycomb.io/pricing).
+
+This example covers one team on the entry tier of the 2026 Pro plan, billed monthly in USD, with both events and time series data points within their published capacities.
+
+The worked bill excludes legacy Pro tiers, larger tiers, annual terms, overage, the Telemetry Pipeline, Goal Agent hours, add-ons, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Tiered pricing |
+| Industry | Observability |
+| Buyer | Engineering and reliability teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly fee in advance; Distinct telemetry capacity by dimension; Usage tracked at team level |
+
+## What Honeycomb charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| 2026 Pro entry tier | Starts at $150 per month for 50 million events and 250 million time series data points | Create a fixed $150 monthly price for this tier |
+| Billing timing | Pro subscription fees are billed in advance | Use advance invoice cadence for the fixed fee |
+| Usage separation | Honeycomb tracks events and time series data points separately | Use one meter and quantity grant for each dimension |
+| Legacy distinction | Legacy Pro has different rates and tier limits | Keep plan versions distinct |
+
+## Design takeaways
+
+1. **Keep capacity specific to the signal.** Moving metric telemetry from events to time series data points affects two different headroom figures. Separate meters and grants keep either capacity from being counted twice. [Published terms](https://docs.honeycomb.io/get-started/honeycomb/2026-pro-plan-changes).
+2. **Version capacity with the plan.** The 2026 tier sizes and rates differ from legacy Pro. Version the plan record so an older subscription keeps its rates and included quantities until it moves to the new plan. [Published terms](https://docs.honeycomb.io/get-started/honeycomb/2026-pro-plan-changes).
+
+## How Honeycomb's pricing maps to Flexprice
+
+| Honeycomb concept | Flexprice configuration |
+| --- | --- |
+| Telemetry events | Monthly SUM of `events` with a 50,000,000-unit quantity grant |
+| Time series data points | Monthly SUM of `metric_points` with a 250,000,000-unit quantity grant |
+| 2026 Pro entry tier | Fixed monthly price of $150.00 USD in advance |
+
+Associate the subscription with the Honeycomb-style team. Track event and metric-point counts separately. Keep these grants for tracking the starting tier's capacity. Define your own behavior for exceeding a grant before adding another tier or pricing overage.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Honeycomb 2026 Pro monthly entry tier example",
+  "lookup_key": "honeycomb_pricing_example",
+  "description": "one team on the entry tier of the 2026 Pro plan, billed monthly in USD, with both events and time series data points within their published capacities"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Telemetry events**
+
+```json
+{
+  "name": "Telemetry events",
+  "lookup_key": "honeycomb_events_summary_events",
+  "type": "metered",
+  "meter": {
+    "name": "Telemetry events",
+    "event_name": "honeycomb_events_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "events"
+    }
+  }
+}
+```
+
+**Time series data points**
+
+```json
+{
+  "name": "Time series data points",
+  "lookup_key": "honeycomb_points_summary_metric_points",
+  "type": "metered",
+  "meter": {
+    "name": "Time series data points",
+    "event_name": "honeycomb_points_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "metric_points"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Telemetry events**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_honeycomb_example",
+  "feature_id": "feat_honeycomb_events_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "50000000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+**Time series data points**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_honeycomb_example",
+  "feature_id": "feat_honeycomb_points_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "250000000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**2026 Pro entry tier**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_honeycomb_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "2026 Pro entry tier",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "150.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_honeycomb_example",
+  "plan_id": "plan_honeycomb_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_honeycomb_pro_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Telemetry events**
+
+```json
+{
+  "event_name": "honeycomb_events_summary",
+  "event_id": "evt_honeycomb_events_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_honeycomb_example",
+  "properties": {
+    "events": "42000000"
+  }
+}
+```
+
+**Time series data points**
+
+```json
+{
+  "event_name": "honeycomb_points_summary",
+  "event_id": "evt_honeycomb_points_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_honeycomb_example",
+  "properties": {
+    "metric_points": "200000000"
+  }
+}
+```
+
+## Worked bill
+
+A team starts January with a **$150.00** prepaid Pro charge. It sends 42 million events and 200 million time series data points, leaving 8 million events and 50 million data points in their respective allocations. Both counts stay within the modeled tier. January's plan charge is **$150.00** before tax.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Current Pro entry price and separate event and time series volumes. [Honeycomb pricing](https://www.honeycomb.io/pricing).
+- 2026 plan generation, tier changes, and separate accounting for events and time series. [Honeycomb 2026 Pro changes](https://docs.honeycomb.io/get-started/honeycomb/2026-pro-plan-changes).
+- Advance collection of the Pro subscription fee. [Honeycomb terms](https://www.honeycomb.io/terms).
+
+Pricing checked on 2026-12-14.
+
+## Related guide
+
+[Usage-based pricing](/cookbooks/billing-recipes/usage-based-pricing)

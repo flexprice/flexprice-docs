@@ -1,0 +1,125 @@
+---
+title: "Can Flexprice Handle Hugging Face's Pricing?"
+sidebarTitle: "Hugging Face Pricing"
+description: "Model Hugging Face's PRO personal subscription in Flexprice"
+---
+
+Hugging Face PRO upgrades one personal account for $9 per month. It includes monthly inference credits. Usage-based compute has separate billing from the recurring subscription.
+
+<Frame caption="Hugging Face account and organization plan comparison from the official site, 2026-12-14. This guide models only PRO personal subscription.">
+  <img src="/images/pricing-teardowns/huggingface/huggingface-plan-comparison-2026-12-14.png" alt="Hugging Face PRO Account at $9 per month alongside Team and Enterprise per-user prices" />
+</Frame>
+
+[View the official pricing page](https://huggingface.co/pricing).
+
+This example covers the recurring USD PRO fee for one personal account, with private repository storage within the included amount.
+
+The worked bill excludes Team and Enterprise plans, private-storage overage, the grant and redemption of compute credits, metered compute, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Machine learning tooling |
+| Buyer | Individual machine learning developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Recurring fee per personal account; Automatic monthly renewal; Separate compute billing |
+
+## What Hugging Face charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| PRO personal subscription | $9 per month for the personal account | One fixed monthly price per account |
+| Renewal | The PRO subscription renews automatically. Fees for excess private repository storage can be included at renewal | Keep the recurring fee and any storage charges distinct |
+| Compute | The pricing page lists $2 of monthly inference credits with PRO, and Hub billing separates metered compute from the subscription | Keep compute credits and compute invoices separate from the fixed subscription example |
+
+## Design takeaways
+
+1. **Match the billable entity to the offer.** PRO upgrades a personal account at a flat rate. Use one fixed-price subscription for that payer. The organization's per-user rate belongs on a separate plan. [Published terms](https://huggingface.co/pricing).
+2. **Separate renewal charges from compute.** Hub billing issues compute invoices separately. A future compute meter or credit grant needs its own billing configuration so it does not change the $9 renewal price. [Published terms](https://huggingface.co/docs/hub/billing).
+
+## How Hugging Face's pricing maps to Flexprice
+
+| Hugging Face concept | Flexprice configuration |
+| --- | --- |
+| PRO personal subscription | Fixed monthly price of $9.00 USD in advance |
+
+Associate the plan with the personal account's Flexprice customer. Add one unit of the price. The example uses advance collection timing for the subscription period and does not add a compute meter or convert the included compute credits into a subscription discount.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Hugging Face PRO personal subscription example",
+  "lookup_key": "huggingface_pricing_example",
+  "description": "the recurring USD PRO fee for one personal account, with private repository storage within the included amount"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**PRO personal subscription**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_huggingface_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "PRO personal subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "9.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_huggingface_example",
+  "plan_id": "plan_huggingface_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_huggingface_pro_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+One PRO personal account with no billed private-storage overage has a recurring subscription charge of **$9.00** for January. A full renewal for February at the same price is also **$9.00**. Compute is outside this invoice example.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- One-person PRO rate and comparison with organization plans. [Hugging Face pricing](https://huggingface.co/pricing).
+- Automatic PRO renewal, private-repository storage, and separate compute billing. [Hugging Face Hub billing](https://huggingface.co/docs/hub/billing).
+- Personal account features and included monthly compute credits. [Hugging Face PRO features](https://huggingface.co/docs/hub/pro).
+
+Pricing checked on 2026-12-14.
+
+## Related guide
+
+[Create a plan](/docs/product-catalogue/plans/create)
