@@ -90,7 +90,7 @@ Go to **Settings → Alerts & Emails → Emails** to turn on invoice emails for 
 
 The following setting keys cover common billing and wallet configurations:
 
-* **Subscription Configuration** (`subscription_config`): controls automatic cancellation and the environment's price override range
+* **Subscription Configuration** (`subscription_config`): default subscription configuration for the environment
 * **Invoice Configuration** (`invoice_config`): controls invoice number generation, due date calculation, and automatic finalization of subscription invoices
 * **Wallet Balance Alert Configuration** (`wallet_balance_alert_config`): wallet balance alert thresholds configurations per tenant per environment
 * **Wallet Balance Configuration** (`wallet_balance_config`): [exclude unpaid invoices from Ongoing Balance](/docs/wallet/balance-types#exclude-unpaid-invoices-from-ongoing-balance)
@@ -181,7 +181,9 @@ The price override range is off by default, with both amounts unset. When enable
 
 Both amounts are required when the range is on. Enter non-negative amounts with the minimum less than or equal to the maximum. Both endpoints are accepted. For a flat-fee override with a range of USD 10.00 to USD 250.00, USD 250.00 is accepted and USD 250.01 is rejected.
 
-The range is checked in each charge's currency or custom price unit. For a flat fee, it checks the override amount. For package pricing, it checks the price per package. For tiered pricing, it checks each tier's price per unit and any nonzero flat fee. This applies to overrides during subscription creation, edits to existing charges, and add-on price changes. The API returns HTTP 400 for a price outside the range.
+The same numeric bounds apply in every charge's currency or custom price unit, without conversion between units. For a flat fee, the range checks the override amount. For a package, it checks the price of one package, regardless of package size. For tiered pricing, it checks every submitted tier rate, including zero, and any nonzero flat fee. A free tier in a submitted override requires a minimum of zero. Quantity transformations are applied in billing after the override amounts are validated.
+
+This setting covers overrides of existing prices during subscription creation, charge edits, and add-on changes. Creating a new inline price is outside this setting, including prices on new subscription line items, extra phase line items, and commitment time buckets. The API returns HTTP 400 when an override amount is outside the range.
 
 To configure the range through the API, send this body to `PUT /v1/settings/subscription_config` in the target environment.
 
@@ -197,7 +199,7 @@ To configure the range through the API, send this body to `PUT /v1/settings/subs
 }
 ```
 
-Send the amounts as decimal strings. When updating the range through the API, send the complete `price_override_range` object. To stop applying the range in the console, turn **Price override range** off and save.
+Send amounts as decimal strings. When updating `price_override_range`, always include the Boolean `enabled` field and send both bounds when it is `true`. Omit the entire object when updating other subscription settings. To turn the range off, send `"price_override_range": {"enabled": false}` or turn **Price override range** off in the console and save.
 
 ---
 
