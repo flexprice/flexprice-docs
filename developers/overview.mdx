@@ -66,17 +66,25 @@ Flexprice exposes one REST API, and every other developer surface is a wrapper a
     In the dashboard, open **Developers**, click **Add**, and choose **Read & Write**. Copy the key when it is shown; it is not displayed again.
   </Step>
   <Step title="Send one usage event">
+    Set `event_id` and `timestamp` when the usage happens. If the request times out or the network drops, [reuse both original values](/docs/event-ingestion/idempotency) so a retry doesn't add another event.
+
     <CodeGroup>
     ```bash CLI
     flexprice init
-    flexprice events ingest --event_name=api_request --external_customer_id=cust_123
+    flexprice events ingest --event_name=api_request --external_customer_id=cust_123 \
+      --event_id=req_9f3c --timestamp=2026-10-10T14:03:00Z
     ```
 
     ```bash cURL
     curl -X POST https://us.api.flexprice.io/v1/events \
       -H "x-api-key: $FLEXPRICE_API_KEY" \
       -H "Content-Type: application/json" \
-      -d '{"event_name": "api_request", "external_customer_id": "cust_123"}'
+      -d '{
+        "event_name": "api_request",
+        "external_customer_id": "cust_123",
+        "event_id": "req_9f3c",
+        "timestamp": "2026-10-10T14:03:00Z"
+      }'
     ```
 
     ```typescript TypeScript
@@ -90,6 +98,8 @@ Flexprice exposes one REST API, and every other developer surface is a wrapper a
     await flexprice.events.ingestEvent({
       eventName: "api_request",
       externalCustomerId: "cust_123",
+      eventId: "req_9f3c",
+      timestamp: "2026-10-10T14:03:00Z",
     });
     ```
     </CodeGroup>
