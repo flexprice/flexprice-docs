@@ -123,16 +123,20 @@ With `auto_finalize` enabled (the default), subscription invoices are finalized 
 
 An event counts on the invoice for the period its `timestamp` falls in only if it reaches Flexprice before that invoice is computed. Send late usage within an hour of the period end, before the earliest compute. After that, it depends on the invoice's state:
 
-- **`DRAFT`**: recompute it with Recalculate draft invoice, which also finalizes the invoice unless you pass `finalize=false`.
-- **`SKIPPED` or `FINALIZED`**: the usage isn't billed until you replace the invoice, as described in [Correcting a finalized invoice](#correcting-a-finalized-invoice).
+* **`DRAFT` or `SKIPPED`**: call Compute invoice to recalculate the subscription invoice without finalizing it or attempting payment. A skipped invoice for a paused period stays skipped.
+* **`FINALIZED`**: replace the invoice as described in [Correcting a finalized invoice](#correcting-a-finalized-invoice).
 
-To recompute a draft and keep it open:
+To compute an existing draft or skipped subscription invoice and get the result in the response:
 
 ```bash
 curl --request POST \
-  --url "https://us.api.flexprice.io/v1/invoices/inv_123/recalculate-v2?finalize=false" \
+  --url "https://us.api.flexprice.io/v1/invoices/inv_123/compute?sync=true" \
   --header "x-api-key: $FLEXPRICE_API_KEY"
 ```
+
+With `sync=true`, the response includes the invoice and a `skipped` flag. By default, compute runs asynchronously: a `202` means the workflow started, not that compute finished. Fetch the invoice to see the result. Compute does not rebuild line items on one-off or credit invoices.
+
+To create and compute a draft for the current billing period without finalizing or collecting payment, call `POST /v1/subscriptions/temporal/{subscription_id}/draft-and-compute`. Calling it again doesn't create a second draft for the same period. A `202` returns workflow IDs, not an invoice. Look up the invoice by subscription after the workflow finishes.
 
 [Backfill Past Usage](/docs/event-ingestion/backfill#how-backfilled-usage-reaches-invoices) covers loading historical usage and getting it onto invoices.
 

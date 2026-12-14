@@ -206,7 +206,7 @@ The `details` repeat the debit you sent, not the transaction that already holds 
 
 ## Idempotency
 
-The `idempotency_key` parameter is **required** and ensures that duplicate API requests (e.g., due to network timeouts) don't result in multiple debits.
+Include a non-empty `idempotency_key` to prevent multiple debits if you retry after a timeout. The API accepts an empty string, but a retry with an empty key can debit the wallet again.
 
 If a key has already been used, Flexprice rejects the request with 409 `already_exists` and debits nothing. Keys are unique across all wallet transactions in the environment, not per wallet, so the key may belong to an earlier attempt of this debit, or to a top-up or a transaction on another wallet. A 409 alone doesn't tell you which.
 
@@ -264,7 +264,7 @@ A manual debit isn't limited to the wallet's balance:
 - The API returns success, not an error
 - The next top-up covers the negative amount first, so only the rest of its credits become available
 
-Check the balance before a large debit if the wallet shouldn't go negative.
+If the wallet shouldn't go negative, check `real_time_credit_balance` with [Get wallet balance](/api-reference/wallets/get-wallet-balance) before submitting a debit. Don't use a response with `is_cached_fallback: true` for this check. Even a fresh check doesn't reserve credits: concurrent debits can both pass the check and leave the wallet negative.
 
 ### Transaction Atomicity
 
