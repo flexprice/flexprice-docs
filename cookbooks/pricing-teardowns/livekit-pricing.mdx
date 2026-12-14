@@ -1,0 +1,202 @@
+---
+title: "Can Flexprice Handle LiveKit's Pricing?"
+sidebarTitle: "LiveKit Pricing"
+description: "Model LiveKit's Ship base fee and hosted agent session overage in Flexprice"
+---
+
+LiveKit Cloud Ship starts at $50 per month and includes 5,000 hosted agent session minutes. Extra agent session time costs $0.01 per minute. The plan fee is prepaid and overage is billed in arrears.
+
+<Frame caption="LiveKit Cloud plan comparison from the official site, 2026-12-14. This guide models only Ship base fee and hosted agent session overage.">
+  <img src="/images/pricing-teardowns/livekit/livekit-plan-comparison-2026-12-14.png" alt="LiveKit Build, Ship, Scale, and Enterprise cards with Ship starting at $50 monthly" />
+</Frame>
+
+<Frame caption="LiveKit hosted agent session rates from the official site, 2026-12-14. This guide models only Ship base fee and hosted agent session overage.">
+  <img src="/images/pricing-teardowns/livekit/livekit-agent-minute-rates-2026-12-14.png" alt="LiveKit comparison table showing 5,000 agent session minutes included on Ship and $0.01 per additional minute" />
+</Frame>
+
+[View the official pricing page](https://livekit.com/pricing).
+
+This example covers the USD Ship plan fee and hosted agent session time for one project with no other projects consuming its allowance, using whole-minute sessions in the worked bill.
+
+The worked bill excludes mid-period upgrades, other LiveKit plans, WebRTC transport charges, inference, telephony, recordings, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid; Subscription; Usage-based |
+| Industry | Real-time voice and video infrastructure |
+| Buyer | Engineers deploying voice and video agents |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly plan fee in advance; 5,000 included hosted agent session minutes; Usage overage billed in arrears |
+
+## What LiveKit charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Ship plan | Starts at $50 per month | One fixed monthly charge in advance |
+| Hosted agent session time | 5,000 minutes included, then $0.01 per minute | Apply a zero-price first tier and a paid graduated tier to monthly usage |
+| Session measurement | Clock starts on room connection and ends when the room ends or the agent disconnects, whichever comes first. The minimum is 10 seconds per connected session, metered in seconds. | Determine billable seconds before aggregating them |
+| Billing timing | Plan fees are prepaid. Overage is due in arrears and unused allowance expires | Keep distinct cadences for the plan fee and the meter |
+
+## Design takeaways
+
+1. **Measure connection time before summing.** The per-session minimum applies to each connection. Compute billable seconds per qualifying connection first. Applying a single minimum to the monthly total would miss the minimum on short sessions. [Published terms](https://docs.livekit.io/deploy/admin/billing/).
+2. **Track deployment separately from transport.** An agent's connection time and an end user's WebRTC time measure different resources. Give each resource its own meter so the hosted-agent allowance stays attached to the right charge. [Published terms](https://livekit.com/pricing).
+
+## How LiveKit's pricing maps to Flexprice
+
+| LiveKit concept | Flexprice configuration |
+| --- | --- |
+| Ship plan fee | Fixed monthly price of $50.00 USD in advance |
+| Hosted agent session minutes | Monthly SUM of `billable_minutes`, with 5,000 included units, then $0.01 per unit billed in arrears |
+
+Keep the original connection times and billable seconds in your application. For connected sessions, apply the documented 10-second minimum to each session before summing. This sample uses whole-minute sessions so the meter can receive an exact whole-minute total. For mixed durations, validate prorated fractional-minute reporting against the provider's one-second metering before using the setup for invoices.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "LiveKit Ship base fee and hosted agent session overage example",
+  "lookup_key": "livekit_pricing_example",
+  "description": "the USD Ship plan fee and hosted agent session time for one project with no other projects consuming its allowance, using whole-minute sessions in the worked bill"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Hosted agent session minutes**
+
+```json
+{
+  "name": "Hosted agent session minutes",
+  "lookup_key": "livekit_sessions_summary_billable_minutes",
+  "type": "metered",
+  "meter": {
+    "name": "Hosted agent session minutes",
+    "event_name": "livekit_sessions_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "billable_minutes"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Ship plan fee**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_livekit_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Ship plan fee",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "50.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Hosted agent session minutes**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_livekit_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Hosted agent session minutes",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_livekit_sessions_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 5000,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.01"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_livekit_example",
+  "plan_id": "plan_livekit_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_livekit_ship_example",
+    "price_livekit_sessions_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Hosted agent session minutes**
+
+```json
+{
+  "event_name": "livekit_sessions_summary",
+  "event_id": "evt_livekit_sessions_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_livekit_example",
+  "properties": {
+    "billable_minutes": "5600"
+  }
+}
+```
+
+## Worked bill
+
+January starts with the prepaid **$50.00** Ship fee. Over the month, 400 connected sessions of 14 minutes each total 5,600 billable minutes. After the 5,000 included minutes, 600 minutes × $0.01 gives **$6.00** in January overage. At the February boundary in this Flexprice example, the $6.00 arrears line plus the new $50.00 prepaid fee totals **$56.00** before tax.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. If you activate the subscription at its start, Flexprice can issue the opening platform invoice immediately. Inspect it before collecting payment. At renewal, check that the new platform fee and the previous month's usage are shown for their respective periods.
+
+## Pricing sources
+
+- Ship base fee and per-minute rate beyond 5,000 hosted agent session minutes. [LiveKit pricing](https://livekit.com/pricing).
+- Agent connection time, one-second metering, and ten-second session minimum. [LiveKit Cloud billing](https://docs.livekit.io/deploy/admin/billing/).
+- Advance plan fees, monthly arrears for usage above the allowance, and expiration of unused capacity. [LiveKit terms of service, section 6.1](https://livekit.com/legal/terms-of-service).
+
+Pricing checked on 2026-12-14.
+
+## Related guide
+
+[Hybrid pricing](/cookbooks/billing-recipes/hybrid-pricing)
