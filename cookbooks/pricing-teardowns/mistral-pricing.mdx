@@ -1,0 +1,125 @@
+---
+title: "Can Flexprice Handle Mistral AI's Pricing?"
+sidebarTitle: "Mistral AI Pricing"
+description: "Model Mistral AI's Pro monthly subscription in Flexprice"
+---
+
+Mistral AI charges $14.99 a month before tax for Pro. A developer can use Vibe in an editor and on the command line under the same subscription. The example puts one access fee on the invoice.
+
+<Frame caption="Mistral AI plan comparison from the official site, 2026-12-15. This guide models only Pro monthly subscription.">
+  <img src="/images/pricing-teardowns/mistral/mistral-plan-comparison-2026-12-15.png" alt="Mistral AI USD comparison of Free, Pro at $14.99 a month, Team and Enterprise" />
+</Frame>
+
+[View the official pricing page](https://mistral.ai/pricing).
+
+This example covers one individual Pro subscription billed monthly in USD through the web with pay-as-you-go disabled.
+
+The worked bill excludes API usage, prepaid credit purchases, Team seats, annual contracts, plan changes, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI assistants |
+| Buyer | Individual developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Fixed access fee |
+
+## What Mistral AI charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro access | $14.99 per month excluding tax | Create a fixed price |
+| Invoice timing | Subscription fees apply at the start of the billing period | Use advance invoicing |
+| Prepaid credits | Credits fund pay-as-you-go usage separately | Keep the subscription payable in USD |
+
+## Design takeaways
+
+1. **Price access once.** Pro includes coding in the terminal, editor and browser. Use one account subscription so switching tools never creates another fee. [Published terms](https://mistral.ai/pricing).
+2. **Keep the payment paths distinct.** Mistral charges subscription invoices to the payment method even when a customer has prepaid usage credits. Keep any future API credit balance separate from the Pro fee. [Published terms](https://docs.mistral.ai/admin/billing-usage/billing).
+
+## How Mistral AI's pricing maps to Flexprice
+
+| Mistral AI concept | Flexprice configuration |
+| --- | --- |
+| Mistral AI Pro monthly subscription | Fixed monthly price of $14.99 USD in advance |
+
+The application can check the active Pro subscription for access. Message limits stay in the application. The fixed price needs no token meter.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Mistral AI Pro monthly subscription example",
+  "lookup_key": "mistral_pricing_example",
+  "description": "one individual Pro subscription billed monthly in USD through the web with pay-as-you-go disabled"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Mistral AI Pro monthly subscription**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mistral_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Mistral AI Pro monthly subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "14.99",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_mistral_example",
+  "plan_id": "plan_mistral_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_mistral_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+January 1 opens a full month of service. One Pro subscription × $14.99 = **$14.99** before tax. Using Vibe in two editors during January adds $0.00 to this subscription line.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Pro includes coding access across multiple tools. [Mistral AI pricing](https://mistral.ai/pricing).
+- Subscriptions bill at the start of each period. [Mistral AI invoice guide](https://docs.mistral.ai/admin/billing-usage/invoices).
+- Prepaid credits cover pay-as-you-go usage. [Mistral AI billing guide](https://docs.mistral.ai/admin/billing-usage/billing).
+
+Pricing checked on 2026-12-15.
+
+## Related guide
+
+[Hugging Face pricing](/cookbooks/pricing-teardowns/huggingface-pricing)

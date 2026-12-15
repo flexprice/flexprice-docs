@@ -1,0 +1,235 @@
+---
+title: "Can Flexprice Handle Clay's Pricing?"
+sidebarTitle: "Clay Pricing"
+description: "Model Clay's Flex monthly plan in Flexprice"
+---
+
+Clay Flex gives a prospecting team two balances for $50 a month. A team can still have actions available when it runs low on data credits. In Flexprice, two meters show which allowance the team is using faster.
+
+<Frame caption="Clay plan comparison from the official site, 2026-12-15. This guide models only Flex monthly plan.">
+  <img src="/images/pricing-teardowns/clay/clay-plan-comparison-2026-12-15.png" alt="Clay Free, Flex and Launch plans with 3,000 actions and 500 data credits on monthly Flex" />
+</Frame>
+
+[View the official pricing page](https://www.clay.com/pricing).
+
+This example covers one paid Flex workspace in USD with no opening balances and usage inside both allowances.
+
+The worked bill excludes trials, extra purchases, automated carryover, Launch and higher plans, plan changes, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | Sales automation |
+| Buyer | Small prospecting teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Action and data credit allowances |
+
+## What Clay charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Flex subscription | Monthly only, $50 in advance under standard terms | Attach one workspace price |
+| Monthly capacity | 3,000 actions and 500 data credits | Track each quantity separately |
+| Data credit rollover | The monthly balance can accumulate up to twice the monthly limit | Cap the Flex data balance at 1,000 credits |
+
+## Design takeaways
+
+1. **Keep the units separate.** Combining actions and data credits into a 3,500-unit pool would let a customer spend spare actions on data. Check each balance independently before approving a workflow. [Published terms](https://university.clay.com/docs/plans-and-billing).
+2. **Cap the resulting balance.** Apply the rollover limit after adding the new data credits. A workspace at the cap should never receive an additional 500 spendable credits on top of it. [Published terms](https://university.clay.com/docs/plans-and-billing).
+
+## How Clay's pricing maps to Flexprice
+
+| Clay concept | Flexprice configuration |
+| --- | --- |
+| Workflow actions | Monthly SUM of `actions_used` with a 3,000-unit quantity grant |
+| Data credits | Monthly SUM of `data_credits_used` with a 500-unit quantity grant |
+| Clay Flex monthly plan | Fixed monthly price of $50.00 USD in advance |
+
+Use Clay’s reported action and data credit totals for the workspace. The grants below track one month. For later months, maintain a separate data credit balance with the rollover cap and reconcile it at renewal.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Clay Flex monthly plan example",
+  "lookup_key": "clay_pricing_example",
+  "description": "one paid Flex workspace in USD with no opening balances and usage inside both allowances"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Workflow actions**
+
+```json
+{
+  "name": "Workflow actions",
+  "lookup_key": "clay_actions_summary_actions_used",
+  "type": "metered",
+  "meter": {
+    "name": "Workflow actions",
+    "event_name": "clay_actions_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "actions_used"
+    }
+  }
+}
+```
+
+**Data credits**
+
+```json
+{
+  "name": "Data credits",
+  "lookup_key": "clay_data_summary_data_credits_used",
+  "type": "metered",
+  "meter": {
+    "name": "Data credits",
+    "event_name": "clay_data_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "data_credits_used"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Workflow actions**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_clay_example",
+  "feature_id": "feat_clay_actions_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "3000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+**Data credits**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_clay_example",
+  "feature_id": "feat_clay_data_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "500",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Clay Flex monthly plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_clay_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Clay Flex monthly plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "50.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_clay_example",
+  "plan_id": "plan_clay_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_clay_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Workflow actions**
+
+```json
+{
+  "event_name": "clay_actions_summary",
+  "event_id": "evt_clay_actions_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_clay_example",
+  "properties": {
+    "actions_used": "2400"
+  }
+}
+```
+
+**Data credits**
+
+```json
+{
+  "event_name": "clay_data_summary",
+  "event_id": "evt_clay_data_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_clay_example",
+  "properties": {
+    "data_credits_used": "375"
+  }
+}
+```
+
+## Worked bill
+
+The January fee is 1 × $50.00 = **$50.00**. After 2,400 actions and 375 data credits, the workspace has 3,000 − 2,400 = 600 actions and 500 − 375 = 125 data credits left. For a normal renewal, the separate data balance calculation gives min(1,000, 125 + 500) = 625 credits.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Flex offers monthly billing for small teams. [Clay pricing](https://www.clay.com/pricing).
+- Standard subscription fees apply at the start of each term. [Clay terms of service](https://www.clay.com/legal/terms-of-service).
+- Flex has separate allowances and a monthly data credit balance cap. [Clay plans and billing guide](https://university.clay.com/docs/plans-and-billing).
+
+Pricing checked on 2026-12-15.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

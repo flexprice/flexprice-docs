@@ -1,0 +1,187 @@
+---
+title: "Can Flexprice Handle Manus's Pricing?"
+sidebarTitle: "Manus Pricing"
+description: "Model Manus's Pro monthly plan at 4,000 credits in Flexprice"
+---
+
+Manus offers several Pro credit allocations. At the $20 monthly starting point, a subscriber gets 4,000 plan credits. This example follows the credits consumed by research tasks through the monthly reset.
+
+<Frame caption="Manus plan comparison from the official site, 2026-12-15. This guide models only Pro monthly plan at 4,000 credits.">
+  <img src="/images/pricing-teardowns/manus/manus-plan-comparison-2026-12-15.png" alt="Manus monthly Free, Pro and Max cards with 4,000 credits selected on the $20 Pro plan" />
+</Frame>
+
+[View the official pricing page](https://manus.im/pricing).
+
+This example covers one current USD Pro account at the starting monthly rate, tracking only consumption deducted from its monthly allocation.
+
+The worked bill excludes legacy rates, daily and promotional credits, add-ons, annual billing, Max usage, plan changes, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | AI agents |
+| Buyer | Individual research users |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Monthly credit reset |
+
+## What Manus charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro selection | $20 per month for 4,000 credits | Pair the price with this specific grant |
+| Billing | Monthly in advance with automatic renewal unless canceled | Invoice at the start of the month of service |
+| Credit lifetime | Plan credits reset monthly and purchased add-ons never expire | Keep purchased credits in a separate balance |
+
+## Design takeaways
+
+1. **Record the selected package.** Pro has a credit selector. Store the selected allowance alongside the price so a larger package cannot inherit the starting quota. [Published terms](https://manus.im/pricing).
+2. **Identify the funding source.** A monthly reset clears plan credits. Report only deductions from that pool to this meter so a task paid with add-on credits cannot reduce the monthly allowance again. [Published terms](https://manus.im/docs/introduction/plans).
+
+## How Manus's pricing maps to Flexprice
+
+| Manus concept | Flexprice configuration |
+| --- | --- |
+| Monthly plan credits | Monthly SUM of `plan_credits_used` with a 4,000-unit quantity grant |
+| Manus Pro monthly plan at 4,000 credits | Fixed monthly price of $20.00 USD in advance |
+
+The application allocates task costs to the appropriate credit pool before emitting usage. Send the total debited from the Pro allocation. One task can consume multiple credits.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Manus Pro monthly plan at 4,000 credits example",
+  "lookup_key": "manus_pricing_example",
+  "description": "one current USD Pro account at the starting monthly rate, tracking only consumption deducted from its monthly allocation"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Monthly plan credits**
+
+```json
+{
+  "name": "Monthly plan credits",
+  "lookup_key": "manus_credits_summary_plan_credits_used",
+  "type": "metered",
+  "meter": {
+    "name": "Monthly plan credits",
+    "event_name": "manus_credits_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "plan_credits_used"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Monthly plan credits**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_manus_example",
+  "feature_id": "feat_manus_credits_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "4000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Manus Pro monthly plan at 4,000 credits**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_manus_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Manus Pro monthly plan at 4,000 credits",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "20.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_manus_example",
+  "plan_id": "plan_manus_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_manus_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Monthly plan credits**
+
+```json
+{
+  "event_name": "manus_credits_summary",
+  "event_id": "evt_manus_credits_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_manus_example",
+  "properties": {
+    "plan_credits_used": "3150"
+  }
+}
+```
+
+## Worked bill
+
+January costs 1 × $20.00 = **$20.00**. Research tasks consume 3,150 monthly credits, leaving 4,000 − 3,150 = 850. Those 850 expire at the reset. A renewal on the same package starts with 4,000 monthly credits.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- The monthly selector identifies the Pro package. [Manus pricing](https://manus.im/pricing).
+- Monthly subscriptions charge in advance. [Manus terms](https://manus.im/terms).
+- The entry package starts at $20 for 4,000 credits. [Manus membership guide](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus).
+- Plan and add-on credits have distinct lifetimes. [Manus plans guide](https://manus.im/docs/introduction/plans).
+
+Pricing checked on 2026-12-15.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

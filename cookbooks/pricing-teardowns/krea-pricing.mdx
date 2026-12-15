@@ -1,0 +1,186 @@
+---
+title: "Can Flexprice Handle Krea's Pricing?"
+sidebarTitle: "Krea Pricing"
+description: "Model Krea's Basic monthly subscription in Flexprice"
+---
+
+Krea Basic costs $9 a month for 5,000 compute units. A creator can spend those units on images and video. Flexprice can show the remaining allowance even when the creator switches models halfway through a project.
+
+<Frame caption="Krea plan comparison from the official site, 2026-12-15. This guide models only Basic monthly subscription.">
+  <img src="/images/pricing-teardowns/krea/krea-plan-comparison-2026-12-15.png" alt="Krea monthly Free, Basic, Pro and Max cards with Basic at $9 for 5,000 compute units" />
+</Frame>
+
+[View the official pricing page](https://www.krea.ai/pricing).
+
+This example covers one individual Basic account renewing in USD at the regular monthly rate.
+
+The worked bill excludes first-plan offers, yearly billing, compute packs, API usage, business plans, plan changes, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | Generative media |
+| Buyer | Individual creators |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Monthly compute units |
+
+## What Krea charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic | $9 per month on monthly billing | Charge the regular price on renewal |
+| Compute | 5,000 units each month | Sum the units consumed across tools |
+| Unused units | Individual plans have no rollover | Start each period with a fresh allowance |
+
+## Design takeaways
+
+1. **Use actual compute deductions.** The card estimates different output counts for images and videos. Summing the recorded compute cost keeps the allowance accurate when the mix changes. [Published terms](https://www.krea.ai/pricing).
+2. **Scope resets by plan.** Business plans allow rollover. Keep the reset rule on the individual plan so moving a creator to a business workspace can change how unused units carry forward. [Published terms](https://www.krea.ai/docs/user-guide/help-and-support/compute-units).
+
+## How Krea's pricing maps to Flexprice
+
+| Krea concept | Flexprice configuration |
+| --- | --- |
+| Compute units | Monthly SUM of `compute_units_used` with a 5,000-unit quantity grant |
+| Krea Basic monthly subscription | Fixed monthly price of $9.00 USD in advance |
+
+Use the compute units recorded for each generation. Sum those deductions before sending the sample event. The image and video estimates on the card describe alternative uses of the same balance.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Krea Basic monthly subscription example",
+  "lookup_key": "krea_pricing_example",
+  "description": "one individual Basic account renewing in USD at the regular monthly rate"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Compute units**
+
+```json
+{
+  "name": "Compute units",
+  "lookup_key": "krea_compute_summary_compute_units_used",
+  "type": "metered",
+  "meter": {
+    "name": "Compute units",
+    "event_name": "krea_compute_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "compute_units_used"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Compute units**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_krea_example",
+  "feature_id": "feat_krea_compute_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "5000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Krea Basic monthly subscription**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_krea_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Krea Basic monthly subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "9.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_krea_example",
+  "plan_id": "plan_krea_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_krea_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Compute units**
+
+```json
+{
+  "event_name": "krea_compute_summary",
+  "event_id": "evt_krea_compute_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_krea_example",
+  "properties": {
+    "compute_units_used": "3600"
+  }
+}
+```
+
+## Worked bill
+
+The January renewal costs 1 × $9.00 = **$9.00**. Image work uses 1,400 units and video uses 2,200. Report 1,400 + 2,200 = 3,600 units. The remaining 5,000 − 3,600 = 1,400 units expire at the next reset.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Monthly Basic includes 5,000 compute units. [Krea pricing](https://www.krea.ai/pricing).
+- Monthly subscriptions renew on the subscription anniversary. [Krea subscription guide](https://www.krea.ai/docs/user-guide/help-and-support/manage-subscriptions).
+- Individual plan units expire at reset. [Krea compute guide](https://www.krea.ai/docs/user-guide/help-and-support/compute-units).
+
+Pricing checked on 2026-12-15.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)
