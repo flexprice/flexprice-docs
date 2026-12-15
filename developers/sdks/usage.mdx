@@ -148,30 +148,40 @@ Ingestion answers `202 Accepted` with `{"event_id": "...", "message": "..."}`. G
 
 ## Sending usage events in bulk with the SDK
 
-For backfills or batching, send up to 1000 events per call. Each item takes the same fields as a single event:
+For backfills or batching, send up to 1000 events per call. Set `event_id` and `timestamp` on each event before sending. If you [retry the batch](/docs/event-ingestion/idempotency#resending-a-failed-bulk-request), reuse both values for every event.
 
 <CodeGroup>
 ```go Go
 _, err := client.Events.IngestEventsBulk(ctx, types.BulkIngestEventRequest{
 	Events: []types.IngestEventRequest{
-		{EventName: "api_request", ExternalCustomerID: "cust_123", EventID: flexprice.String("req_9f3c")},
-		{EventName: "api_request", ExternalCustomerID: "cust_456", EventID: flexprice.String("req_9f3d")},
+		{
+			EventName:          "api_request",
+			ExternalCustomerID: "cust_123",
+			EventID:            flexprice.String("req_9f3c"),
+			Timestamp:          flexprice.String("2026-10-10T14:03:00Z"),
+		},
+		{
+			EventName:          "api_request",
+			ExternalCustomerID: "cust_456",
+			EventID:            flexprice.String("req_9f3d"),
+			Timestamp:          flexprice.String("2026-10-10T14:03:02Z"),
+		},
 	},
 })
 ```
 
 ```python Python
 client.events.ingest_events_bulk(events=[
-    {"event_name": "api_request", "external_customer_id": "cust_123", "event_id": "req_9f3c"},
-    {"event_name": "api_request", "external_customer_id": "cust_456", "event_id": "req_9f3d"},
+    {"event_name": "api_request", "external_customer_id": "cust_123", "event_id": "req_9f3c", "timestamp": "2026-10-10T14:03:00Z"},
+    {"event_name": "api_request", "external_customer_id": "cust_456", "event_id": "req_9f3d", "timestamp": "2026-10-10T14:03:02Z"},
 ])
 ```
 
 ```typescript TypeScript
 await flexprice.events.ingestEventsBulk({
   events: [
-    { eventName: "api_request", externalCustomerId: "cust_123", eventId: "req_9f3c" },
-    { eventName: "api_request", externalCustomerId: "cust_456", eventId: "req_9f3d" },
+    { eventName: "api_request", externalCustomerId: "cust_123", eventId: "req_9f3c", timestamp: "2026-10-10T14:03:00Z" },
+    { eventName: "api_request", externalCustomerId: "cust_456", eventId: "req_9f3d", timestamp: "2026-10-10T14:03:02Z" },
   ],
 });
 ```
