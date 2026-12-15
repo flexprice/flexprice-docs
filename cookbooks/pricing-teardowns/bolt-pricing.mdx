@@ -1,0 +1,186 @@
+---
+title: "Can Flexprice Handle Bolt's Pricing?"
+sidebarTitle: "Bolt Pricing"
+description: "Model Bolt's Pro monthly plan at 10 million tokens in Flexprice"
+---
+
+Bolt Pro gives an app builder 10 million tokens for $25 a month at the starting tier. A quiet month can leave tokens available for the next build, even after the next $25 charge posts.
+
+<Frame caption="Bolt plan comparison from the official site, 2026-12-15. This guide models only Pro monthly plan at 10 million tokens.">
+  <img src="/images/pricing-teardowns/bolt/bolt-plan-comparison-2026-12-15.png" alt="Bolt monthly plans with Pro at $25 for 10 million tokens and Teams at $30 per paid seat" />
+</Frame>
+
+[View the official pricing page](https://bolt.new/pricing).
+
+This example covers one USD monthly Pro subscription with no opening token balance and one full month of building.
+
+The worked bill excludes Teams seats, annual billing, token reloads, hosting charges, automated rollover, plan changes, discounts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI app development |
+| Buyer | Individual app builders |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Token rollover |
+
+## What Bolt charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro | The starting monthly price is $25 for 10 million tokens | Bill once per subscription |
+| Usage window | Pro has no daily token cap | Track consumption over the subscription month |
+| Rollover | With continuous paid access, tokens last two months from the start of their issue cycle | Keep each allocation’s original expiry |
+
+## Design takeaways
+
+1. **Track tokens across projects.** An account can have multiple collaborators. Report the tokens they spend against the same Pro allowance so adding a collaborator never duplicates the grant. [Published terms](https://bolt.new/pricing).
+2. **Give each allocation its own expiry.** A January allocation and a February allocation can coexist. Spend the older balance first so a February build can use January tokens before they expire. [Published terms](https://support.bolt.new/account/tokens).
+
+## How Bolt's pricing maps to Flexprice
+
+| Bolt concept | Flexprice configuration |
+| --- | --- |
+| Build tokens | Monthly SUM of `tokens_used` with a 10,000,000-unit quantity grant |
+| Bolt Pro monthly plan at 10 million tokens | Fixed monthly price of $25.00 USD in advance |
+
+The grant tracks January alone. To extend this to rolling balances, keep dated allocations in a separate ledger and reconcile their use before issuing more tokens. A monthly reset alone would discard valid tokens.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Bolt Pro monthly plan at 10 million tokens example",
+  "lookup_key": "bolt_pricing_example",
+  "description": "one USD monthly Pro subscription with no opening token balance and one full month of building"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Build tokens**
+
+```json
+{
+  "name": "Build tokens",
+  "lookup_key": "bolt_tokens_summary_tokens_used",
+  "type": "metered",
+  "meter": {
+    "name": "Build tokens",
+    "event_name": "bolt_tokens_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "tokens_used"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Build tokens**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_bolt_example",
+  "feature_id": "feat_bolt_tokens_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "10000000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Bolt Pro monthly plan at 10 million tokens**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_bolt_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Bolt Pro monthly plan at 10 million tokens",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "25.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_bolt_example",
+  "plan_id": "plan_bolt_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_bolt_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Build tokens**
+
+```json
+{
+  "event_name": "bolt_tokens_summary",
+  "event_id": "evt_bolt_tokens_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_bolt_example",
+  "properties": {
+    "tokens_used": "8000000"
+  }
+}
+```
+
+## Worked bill
+
+One January subscription costs 1 × $25.00 = **$25.00** in advance. A build uses 8,000,000 tokens, leaving 10,000,000 − 8,000,000 = 2,000,000. With uninterrupted paid access, the February 1 allocation brings the available balance to 12,000,000. The January remainder expires on March 1. This carryover calculation sits outside the test grant.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Monthly Pro includes tokens and collaborators. [Bolt pricing](https://bolt.new/pricing).
+- Monthly plans charge and allocate tokens on renewal. [Bolt billing guide](https://support.bolt.new/account/billing).
+- Unused paid allocations retain their original expiry. [Bolt token guide](https://support.bolt.new/account/tokens).
+
+Pricing checked on 2026-12-15.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)
