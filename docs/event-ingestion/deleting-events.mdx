@@ -5,7 +5,7 @@ description: "Permanently remove ingested events and the usage they produced for
 
 Deleting removes usage events and the metered usage behind them. It is permanent: the events are gone from Flexprice and nothing restores them. Use it when usage was ingested that should never have existed, such as a misconfigured integration sending another customer's traffic, or a load test that ran against production keys.
 
-Submit a deletion with `POST /v1/events/delete`, then check its status before resending usage. The request is asynchronous.
+Submit a deletion in the Events debugger or with `POST /v1/events/delete`. Either way, the request is asynchronous. Check its status through the API before resending usage.
 
 <Warning>
   Deleting events does not change a bill that already exists. A finalized invoice keeps its line items whether or not the usage behind them still exists, and Flexprice refuses to delete a period that a finalized invoice covers.
@@ -25,9 +25,20 @@ Submit a deletion with `POST /v1/events/delete`, then check its status before re
 
 ## Who can call it
 
-The caller must hold the `super_admin` role. An API key works when the user who created it holds that role. A key minted for a service account is refused whatever roles it carries, and so is any caller without the role. Both get `403`.
+The dashboard and API both require the `super_admin` role. An API key works when the user who created it holds that role. A key minted for a service account is refused whatever roles it carries, and so is any caller without the role. Both get `403`.
 
 ## Deleting events
+
+### In the dashboard
+
+1. Go to **Developers → Events debugger**, open **Table options** (the **⋯** button), and select **Request event deletion**.
+2. Enter external customer IDs separated by commas or new lines. Set **Period start** and **Period end** for a window of at most one month that has already ended. To narrow the request, select metered **Features**.
+3. Optionally click **Preview events**. With features selected, the count is an estimate based on processed usage, and the preview is limited to 10 customer and feature combinations. Without features, you can preview up to 10 customers. If the preview finds no matches, the dashboard blocks submission.
+4. Click **Request deletion** and copy the **Request ID**. The confirmation means the request is queued, not that the events are already deleted. [Check the status through the API](#check-the-status-and-retry).
+
+To delete by exact event IDs, use the API.
+
+### Through the API
 
 ```bash
 curl --request POST \
@@ -81,6 +92,8 @@ A request refused at submission does not queue a deletion. Flexprice also refuse
 | Manually edited draft invoice | Flexprice does not overwrite manual edits when it recomputes a draft. Review the draft before proceeding |
 
 ## Check the status and retry
+
+Use an API key for the same environment where you submitted the request. A status or retry call from a different environment returns `404`, even with a valid request ID.
 
 ```bash
 curl --request GET \
