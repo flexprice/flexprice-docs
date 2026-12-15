@@ -90,7 +90,7 @@ Go to **Settings → Alerts & Emails → Emails** to turn on invoice emails for 
 
 The following setting keys cover common billing and wallet configurations:
 
-* **Subscription Configuration** (`subscription_config`): controls subscription auto-cancellation for unpaid invoices
+* **Subscription Configuration** (`subscription_config`): default subscription configuration for the environment
 * **Invoice Configuration** (`invoice_config`): controls invoice number generation, due date calculation, and automatic finalization of subscription invoices
 * **Wallet Balance Alert Configuration** (`wallet_balance_alert_config`): wallet balance alert thresholds configurations per tenant per environment
 * **Wallet Balance Configuration** (`wallet_balance_config`): [exclude unpaid invoices from Ongoing Balance](/docs/wallet/balance-types#exclude-unpaid-invoices-from-ongoing-balance)
@@ -105,7 +105,7 @@ The following setting keys cover common billing and wallet configurations:
 
 **Key:** `subscription_config`
 
-Controls when Flexprice cancels a subscription on its own: after its invoices stay unpaid past a grace period, and after it stays paused past a pause grace period. In the console, both are under **Settings → Subscription**.
+Go to **Settings → Subscription** to configure automatic cancellation for unpaid or paused subscriptions and set limits on new price overrides.
 
 ### Schema
 
@@ -170,6 +170,36 @@ A customer or a subscription can override the environment's grace period and aut
 - **Customer portal**: customers can't change their own overrides through the customer portal.
 
 The grace period is read each time the overdue and auto-cancellation checks run, so a change applies to invoices that are already outstanding. Extending the grace period gives them more time. Shortening it can cancel a subscription on the next run.
+
+### Price override range
+
+The price override range is off by default, with both amounts unset. When enabled, it applies to new price overrides on every subscription in the selected environment. Existing prices keep their saved amounts.
+
+1. Open **Settings → Subscription** in the environment you want to configure.
+2. Turn on **Price override range**.
+3. Enter **Minimum override amount** and **Maximum override amount**, then select **Save changes**.
+
+Both amounts are required when the range is on. Enter non-negative amounts with the minimum less than or equal to the maximum. Both endpoints are accepted. For a flat-fee override with a range of USD 10.00 to USD 250.00, USD 250.00 is accepted and USD 250.01 is rejected.
+
+The same numeric bounds apply in every charge's currency or custom price unit, without conversion between units. For a flat fee, the range checks the override amount. For a package, it checks the price of one package, regardless of package size. For tiered pricing, it checks every submitted tier rate, including zero, and any nonzero flat fee. A free tier in a submitted override requires a minimum of zero. Quantity transformations are applied in billing after the override amounts are validated.
+
+This setting covers overrides of existing prices during subscription creation, charge edits, and add-on changes. Creating a new inline price is outside this setting, including prices on new subscription line items, extra phase line items, and commitment time buckets. The API returns HTTP 400 when an override amount is outside the range.
+
+To configure the range through the API, send this body to `PUT /v1/settings/subscription_config` in the target environment.
+
+```json
+{
+  "value": {
+    "price_override_range": {
+      "enabled": true,
+      "min_amount": "10.00",
+      "max_amount": "250.00"
+    }
+  }
+}
+```
+
+Send amounts as decimal strings. When updating `price_override_range`, always include the Boolean `enabled` field and send both bounds when it is `true`. Omit the entire object when updating other subscription settings. To turn the range off, send `"price_override_range": {"enabled": false}` or turn **Price override range** off in the console and save.
 
 ---
 
