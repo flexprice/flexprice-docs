@@ -98,6 +98,29 @@ The two counts are `null` until the deletes have run. A terminal failure with `T
 
 To requeue a `DELETING` request with a `last_error`, send `POST /v1/events/delete/{request_id}/retry`. A `202` clears the error and makes the request eligible for a later scheduled run. If it returns `409`, the request is already queued: poll instead of resubmitting. Requests that predate retry support close automatically after an hour; submit a new deletion after that.
 
+## List deletion requests
+
+Use `GET /v1/events/delete` to find a request ID or review deletion history. Use an API key from the environment you want to search. As with submission and retry, the caller must be a `super_admin` user, not a service account.
+
+```bash
+curl --get 'https://us.api.flexprice.io/v1/events/delete' \
+  --header "x-api-key: $FLEXPRICE_API_KEY" \
+  --data-urlencode 'external_customer_id=cust_123' \
+  --data-urlencode 'status=COMPLETED'
+```
+
+All query parameters are optional:
+
+| Parameter | What it matches |
+|---|---|
+| `status` | `DELETING`, `COMPLETED`, or `FAILED` |
+| `external_customer_id` | Requests that include this external customer ID |
+| `feature_ids` | Requests scoped to any of these features. Repeat `feature_ids` for each ID, up to 100 |
+| `start_time`, `end_time` | When the request started, not the event timestamps. Use RFC 3339 timestamps. The start is inclusive and the end is exclusive |
+| `limit`, `offset` | Page size (default 50, maximum 100) and zero-based offset |
+
+The response returns `items` newest first and `pagination` with `total`, `limit`, and `offset`. Each item is one request, even if it covers multiple customers. A filter matches requests without narrowing the scope returned for each request: for example, a request matched by one customer still includes all its customers.
+
 ## While a deletion runs
 
 These restrictions apply while the request is queued or running:

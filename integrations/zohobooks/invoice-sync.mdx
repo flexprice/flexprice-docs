@@ -3,11 +3,11 @@ title: 'Zoho Books Invoice Sync'
 description: 'How finalized Flexprice invoices are sent to Zoho Books automatically or manually, and how contacts, items, GST details and payments sync'
 ---
 
-Your billing runs in Flexprice, but revenue, receivables and GST returns are reported from Zoho Books. With **Push invoices** and **Sync automatically** on, every finalized Flexprice invoice is created in Zoho Books with the right contact, line items, service dates and tax codes. **Sync automatically** is on by default. Turn it off to push finalized invoices manually from the invoice page. When the Flexprice invoice is paid, the payment is recorded in Zoho too, so the two ledgers close together.
+Your billing runs in Flexprice, but revenue, receivables and GST returns are reported from Zoho Books. With **Push invoices** and **Sync automatically** on, Flexprice sends finalized invoices with syncable line items to Zoho Books. **Sync automatically** is on by default. Turn it off to push finalized invoices manually from the invoice page. When a synced Flexprice invoice is paid, the payment is recorded in Zoho too, so the two ledgers close together.
 
 ## How It Works
 
-1. **An invoice is finalized in Flexprice.** With **Sync automatically** on, Flexprice creates the matching invoice in Zoho Books within moments. For a manual push, finalize the invoice first, then push it from its invoice page.
+1. **An invoice is finalized in Flexprice.** With **Sync automatically** on, Flexprice sends the invoice to Zoho Books if it has a syncable line. For a manual push, finalize the invoice first, then push it from its invoice page.
 2. **The customer is matched or created as a Zoho contact.** See [Contacts](#contacts).
 3. **Each price becomes a Zoho item.** See [Items](#items).
 4. **Flexprice adopts the Zoho invoice number.** The Flexprice invoice's number is replaced with the number Zoho assigned, and `metadata.zoho_invoice_id` stores the Zoho invoice ID. Both systems then show the same invoice number on PDFs and statements.
@@ -46,7 +46,7 @@ Each Flexprice line item becomes one Zoho line:
 - **Name** is the line's display name. **Description** is the service period, for example `(2026-10-01 - 2026-10-31)`. For parent and child billing, the child customer's name appears above the period.
 - **Discounts** (line discounts plus invoice-level coupons) are sent as an item-level amount, applied before tax.
 - **HSN or SAC** comes from the price. See [GST, HSN and SAC](#gst-hsn-and-sac).
-- **Lines with a zero amount are left out.** If every line is zero, the invoice is not synced.
+* **Lines with a zero amount are left out.** If an invoice hasn't been synced yet and has no nonzero line amounts, Flexprice skips it when its total is zero. A nonzero total without a syncable line fails instead and isn't retried automatically.
 
 To show a fixed charge as a quantity of months, set `normalize_fixed_to` in the [invoice sync settings](#invoice-sync-settings). A quarterly fixed price of 3,000 normalized to `MONTHLY` appears as quantity 3 at a rate of 1,000. The supported targets are `MONTHLY`, `QUARTERLY`, `HALF_YEARLY` and `ANNUAL`.
 
@@ -282,7 +282,7 @@ curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
 * Without `connection_id`, the endpoint dispatches invoice handlers for all providers in that scope. For an unpaid invoice on a `charge_automatically` subscription with a saved Razorpay mandate, the Razorpay handler attempts auto-charge before checking whether **Push invoices** is enabled.
 * Without `resync`, an invoice that is already in Zoho is left as it is.
 * With `resync: true`, Flexprice updates the Zoho contact, then rebuilds the Zoho invoice. Invoices that are paid, partially paid or void in Zoho are not changed.
-* The call returns once the sync is queued. Subscribe to the `invoice.sync.success` and `invoice.sync.failed` [webhook events](/developers/webhooks/event-catalog) to learn the outcome; failures carry Zoho's error message.
+* The call returns once the sync is queued. Subscribe to the `invoice.sync.success` and `invoice.sync.failed` [webhook events](/developers/webhooks/event-catalog) to learn the outcome. A zero-total invoice skipped because it has no syncable lines sends neither event.
 
 ## Limitations
 
@@ -297,7 +297,7 @@ curl -X POST https://api.cloud.flexprice.io/v1/integrations/sync \
 | Problem | Cause | Fix |
 |---|---|---|
 | `currency XXX is not enabled in Zoho Books` | Invoice currency missing in Zoho | Add it under **Settings** > **Currencies** with a positive rate |
-| `invoice has no syncable line items` | Every line is zero | Nothing to sync; zero-amount invoices stay in Flexprice only |
+| `invoice.sync.failed` for an invoice with no syncable lines | The invoice has a nonzero total but no nonzero line amounts | Review its line items and total in Flexprice before trying again |
 | Zoho rejects the invoice after enabling gateways | A selected gateway is not set up in Zoho Books | Set it up under **Online Payments**, or deselect it |
 | Custom field error from Zoho | Field API name or ID does not exist, or the value type does not match | Check the field in **Field Customization** |
 | Zoho total differs from Flexprice | Zoho adds its own tax | Review tax settings and the customer's place of supply in Zoho |
