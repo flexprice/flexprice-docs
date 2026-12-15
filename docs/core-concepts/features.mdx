@@ -106,22 +106,25 @@ A 0 still counts as a reading: an event without the property pulls an `AVG` down
 
 ## Filtering the events a metered feature counts
 
-Each filter names a top-level `key` in `properties` and the `values` that count. An event counts only when it matches every key, with any one of that key's values:
+Each filter names a top-level `key` in `properties` and at least one value. By default, the event must match one of the listed values for every inclusion filter. To skip specific values instead, set `exclude: true` through the API. For example, use these `filters` inside `meter` when creating a feature:
 
 ```json
-"filters": [
-  { "key": "model", "values": ["gpt-4o", "gpt-4o-mini"] },
-  { "key": "region", "values": ["us-east-1"] }
-]
+{
+  "filters": [
+    { "key": "model", "values": ["gpt-4o", "gpt-4o-mini"] },
+    { "key": "region", "values": ["us-east-1"] },
+    { "key": "environment", "values": ["test", "sandbox"], "exclude": true }
+  ]
+}
 ```
 
-This feature counts `gpt-4o` and `gpt-4o-mini` events from `us-east-1` only.
+This feature counts `gpt-4o` and `gpt-4o-mini` events from `us-east-1` unless the environment is `test` or `sandbox`. If any exclusion matches, this meter skips the event even when it passes every inclusion filter.
 
-- **Matching is exact text, including case.** `GPT-4o` doesn't match `gpt-4o`. Flexprice compares the property's value as text, so send the properties you filter on as strings.
-- **An event without the key doesn't count.**
+* **Matching is exact text, including case.** `GPT-4o` doesn't match `gpt-4o`. Flexprice compares the property's value as text, so send the properties you filter on as strings.
+* **Missing keys:** An event without `region` fails the inclusion filter. An event without `environment` passes the exclusion filter.
 
 <Warning>
-  **A filter excludes events silently.** Flexprice accepts excluded events with `202` and bills nothing for them. When your product adds a model or a region, add it to the filter before the first event arrives: events processed before the change don't count later.
+  **A filter excludes events silently.** Flexprice accepts excluded events with `202`. Other meters can still count them. Add new models or regions to inclusion filters before the first event arrives: events processed before the change don't count later.
 </Warning>
 
 ## Changing a metered feature after creation
@@ -132,7 +135,7 @@ This feature counts `gpt-4o` and `gpt-4o-mini` events from `us-east-1` only.
 | `filters` | You can add keys and values, but not remove them |
 | `type`, `lookup_key`, `event_name`, `aggregation`, `reset_usage` | Fixed |
 
-[Update feature](/api-reference/features/update-feature) merges the `filters` you send into the existing ones. A value added to an existing key widens the feature. A new key narrows it to events that carry that key.
+When updating a feature, send `filters` at the top level. Flexprice merges values by key and filter type. Adding a value to an existing inclusion filter allows more values. Adding one to an exclusion filter blocks more values. An exclusion doesn't replace an inclusion on the same key.
 
 Flexprice matches an event to features when it processes the event, and invoices bill that result. A filter change or a new feature applies only to events processed after it, and usage already counted stays as it was. Flexprice caches the features for each event name for up to 10 minutes, so a change can take that long to apply.
 
@@ -152,7 +155,7 @@ The analytics response reports `event_count` for each result and for any request
 In time buckets, groups, and queries filtered by event property or source, `total_usage` for a `SUM_WITH_MULTIPLIER` meter sums quantities with the multiplier already applied. For a `WEIGHTED_SUM` meter, these breakdowns sum the stored event values without weighting them by duration.
 
 <Note>
-  When several features count one event, Get event can show only one of them. Get usage by meter doesn't predict invoices: it reads raw events, applies a feature's filters only when you pass them, and doesn't evaluate an `expression`.
+  When several features count one event, Get event can show only one of them. Get usage by meter reads raw events and applies the meter's exclusions automatically. Pass inclusion filters in `filters` yourself. This query doesn't evaluate an `expression` or predict invoices.
 </Note>
 
 ## Deleting a feature that a plan uses

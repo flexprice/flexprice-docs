@@ -100,6 +100,7 @@ X-Environment-ID: your_environment_id
     "service_name": "your-service.endpoints.your-project.cloud.goog",
     "usage_reporting_id": "consumer-identifier-from-entitlement",
     "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee",
+    "metric_value_type": "DOUBLE",
     "account_id": "buyer-account-identifier"
   }
 }
@@ -113,7 +114,8 @@ X-Environment-ID: your_environment_id
 | `plan_id` | The Flexprice plan the subscription is on. Must match the subscription's plan | ✅ |
 | `gcp.service_name` | Your product's Service Control managed service name | ✅ |
 | `gcp.usage_reporting_id` | The consumer ID from Step 2, identifying this buyer's entitlement | ✅ |
-| `gcp.metric_name` | The fully qualified metric name, `<service_name>/<metric>`, for example `your-service.endpoints.your-project.cloud.goog/usage_fee` | ✅ |
+| `gcp.metric_name` | The fully qualified metric name, `<service_name>/<metric>` | ✅ |
+| `gcp.metric_value_type` | Match the metric in your service configuration: `INT64` (default) or `DOUBLE`. Both report whole cents. | No |
 | `gcp.account_id` | The buyer's GCP account identifier from Step 2 | ✅ |
 
 <Note>
@@ -135,15 +137,11 @@ A successful response means the mapping is recorded. Nothing else happens synchr
 
 ### Validation Rules
 
-Registration rejects the request if any of these do not hold:
+Before registering an agreement:
 
-| Rule | Error |
-|------|-------|
-| The subscription exists and is **active** | `subscription is not active` |
-| `customer_id` matches the subscription's customer | `customer_id does not match subscription` |
-| `plan_id` matches the subscription's plan | `plan_id does not match subscription` |
-| The `usage_reporting_id` is not already registered to a different subscription | `agreement identifier already registered` |
-| The subscription is not already registered to a different `usage_reporting_id` | `subscription already mapped to a different agreement identifier` |
+* Use an active subscription that belongs to the specified customer and plan.
+* If `usage_reporting_id` is already linked to another subscription, the error identifies that subscription. Verify the existing link before you delink it to move the agreement.
+* Don't register a different `usage_reporting_id` on a subscription that already has one.
 
 <Warning>
   Each entitlement maps to exactly one subscription, and a subscription cannot be re-pointed to a different entitlement. If a buyer re-subscribes and GCP issues a new entitlement, create a new Flexprice subscription for them rather than reusing the old one.
@@ -153,10 +151,10 @@ Registration rejects the request if any of these do not hold:
 
 The plan mapping stores your product-level GCP configuration, so it is created once and reused. Registering a second buyer on the same plan reuses the existing plan mapping rather than creating another one.
 
-This means `service_name` and `metric_name` are set by the **first** agreement registered against a plan. Later registrations for that plan do not change them. To change them, see [Updating Agreement Details](#updating-agreement-details).
+The **first** agreement sets `service_name`, `metric_name` and `metric_value_type` for the plan. Later registrations don't change them. See [Updating Agreement Details](#updating-agreement-details) to change the mapping.
 
 <Check>
-  Register every buyer for the same GCP product against the same Flexprice plan, with the same `service_name` and `metric_name`.
+  Register buyers on the same plan with the same service name, metric name and value type.
 </Check>
 
 ## Updating Agreement Details
@@ -167,7 +165,7 @@ To change any GCP value stored at registration, or to link a new plan to your GC
 |---------------|-------------|----------------------|------------|
 | `customer` | Flexprice customer ID | `account_id` | |
 | `subscription` | Flexprice subscription ID | `usage_reporting_id` | |
-| `plan` | Flexprice plan ID | `service_name` | `metric_name` |
+| `plan` | Flexprice plan ID | `service_name` | `metric_name`, `metric_value_type` |
 
 ```json
 {
@@ -176,7 +174,8 @@ To change any GCP value stored at registration, or to link a new plan to your GC
   "provider_type": "gcp_marketplace",
   "provider_entity_id": "your-service.endpoints.your-project.cloud.goog",
   "metadata": {
-    "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee"
+    "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee",
+    "metric_value_type": "DOUBLE"
   }
 }
 ```
