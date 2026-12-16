@@ -36,12 +36,12 @@ Create one-off invoice
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
+- `checkout` (object)
 - `coupons` (array)
 - `invoice_coupons` (array)
 - `line_item_coupons` (array)
 - `line_items` (array)
 - `metadata` (object)
-- `prepared_tax_rates` (array)
 - `tax_rate_overrides` (array)
 - `tax_rates` (array)
 </Note>
@@ -55,7 +55,15 @@ flexprice invoices create --amount_due=<value> --currency=<value> --customer_id=
 Get customer invoice summary
 
 ```sh
-flexprice invoices customer-summary
+flexprice invoices customer-summary <customer_id>
+```
+
+## emails
+
+List invoice emails
+
+```sh
+flexprice invoices emails <id>
 ```
 
 ## finalize
@@ -63,7 +71,7 @@ flexprice invoices customer-summary
 Finalize invoice
 
 ```sh
-flexprice invoices finalize
+flexprice invoices finalize <id>
 ```
 
 ## list
@@ -72,26 +80,32 @@ Query invoices
 
 | Flag | Type | Required | Description |
 |---|---|---|---|
-| `--amount_due_gt` | number |  | amount_due_gt filters invoices with a total amount due greater than the specified value Useful for finding invoices above a certain threshold or identifying high-value invoices |
-| `--amount_remaining_gt` | number |  | amount_remaining_gt filters invoices with an outstanding balance greater than the specified value Useful for finding invoices that still have significant unpaid amounts |
+| `--amount_due_gt` | string |  | amount_due_gt filters invoices with a total amount due greater than the specified value Useful for finding invoices above a certain threshold or identifying high-value invoices |
+| `--amount_remaining_gt` | string |  | amount_remaining_gt filters invoices with an outstanding balance greater than the specified value Useful for finding invoices that still have significant unpaid amounts |
+| `--billing_entity_id` | string |  | billing_entity_id filters by the customer's billing entity |
 | `--billing_reason` | string |  |  |
 | `--currency` | string |  | currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur"). Matches on the invoices.currency column exactly. |
 | `--customer_id` | string |  | customer_id filters invoices for a specific customer using FlexPrice's internal customer ID This is the ID returned by FlexPrice when creating or retrieving customers |
 | `--end_time` | string |  |  |
 | `--expand` | string |  |  |
 | `--external_customer_id` | string |  | external_customer_id filters invoices for a customer using your system's customer identifier This is the ID you provided when creating the customer in FlexPrice |
+| `--finalized_at_gte` | string |  | finalized_at_gte filters invoices finalized at or after the given instant |
 | `--invoice_type` | string |  |  |
 | `--limit` | integer |  |  |
 | `--offset` | integer |  |  |
 | `--order` | string |  |  |
+| `--period_end_gt` | string |  | period_end_gt filters invoices with period_end > value |
 | `--period_end_gte` | string |  | period_end_gte filters invoices with period_end >= value |
 | `--period_end_lte` | string |  | period_end_lte filters invoices with period_end &lt;= value |
 | `--period_start_gte` | string |  | period_start_gte filters invoices with period_start >= value |
+| `--period_start_lt` | string |  | period_start_lt filters invoices with period_start &lt; value |
 | `--period_start_lte` | string |  | period_start_lte filters invoices with period_start &lt;= value |
-| `--skip_line_items` | boolean |  | SkipLineItems if true, will not include line items in the response |
+| `--skip_line_items` | boolean |  | SkipLineItems if true, will not include line items in the response. Pages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices. |
 | `--start_time` | string |  |  |
 | `--status` | string |  |  |
 | `--subscription_id` | string |  | subscription_id filters invoices generated for a specific subscription Only returns invoices that were created as part of the specified subscription's billing |
+| `--updated_at_gte` | string |  | updated_at_gte filters invoices updated at or after the given instant |
+| `--voided_at_gte` | string |  | voided_at_gte filters invoices voided at or after the given instant |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
@@ -108,12 +122,36 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 flexprice invoices list
 ```
 
+## modify-execute
+
+Execute invoice modification
+
+| Flag | Type | Required |
+|---|---|---|
+| `--type` | string | yes |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `line_item_params` (object, required)
+</Note>
+
+```sh
+flexprice invoices modify-execute <id> --type=line_item \
+  --data '{
+    "line_item_params": {
+      "action": "remove",
+      "line_item_ids": ["<invoice_line_item_id>"]
+    }
+  }'
+```
+
 ## payment-attempt
 
 Attempt invoice payment
 
 ```sh
-flexprice invoices payment-attempt
+flexprice invoices payment-attempt <id>
 ```
 
 ## payment-status
@@ -126,7 +164,7 @@ Update invoice payment status
 | `--payment_status` | string | yes |  |
 
 ```sh
-flexprice invoices payment-status --payment_status=<value>
+flexprice invoices payment-status <id> --payment_status=<value>
 ```
 
 ## pdf
@@ -134,7 +172,7 @@ flexprice invoices payment-status --payment_status=<value>
 Get invoice PDF
 
 ```sh
-flexprice invoices pdf
+flexprice invoices pdf <id>
 ```
 
 ## preview
@@ -157,7 +195,7 @@ flexprice invoices preview --subscription_id=<value>
 Recalculate draft invoice (v2)
 
 ```sh
-flexprice invoices recalculate
+flexprice invoices recalculate <id>
 ```
 
 ## retrieve
@@ -165,7 +203,55 @@ flexprice invoices recalculate
 Get invoice
 
 ```sh
-flexprice invoices retrieve
+flexprice invoices retrieve <id>
+```
+
+## search-emails
+
+Search emails
+
+| Flag | Type | Required |
+|---|---|---|
+| `--end_time` | string |  |
+| `--entity_type` | string |  |
+| `--expand` | string |  |
+| `--limit` | integer |  |
+| `--offset` | integer |  |
+| `--order` | string |  |
+| `--sort` | string |  |
+| `--start_time` | string |  |
+| `--status` | string |  |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `customer_ids` (array)
+- `delivery_statuses` (array)
+- `entity_ids` (array)
+- `triggers` (array)
+</Note>
+
+```sh
+flexprice invoices search-emails
+```
+
+## send-email
+
+Email invoice to customer
+
+| Flag | Type | Required |
+|---|---|---|
+| `--idempotency_key` | string |  |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `cc` (array)
+- `to` (array)
+</Note>
+
+```sh
+flexprice invoices send-email <id>
 ```
 
 ## trigger-comms-webhook
@@ -173,7 +259,7 @@ flexprice invoices retrieve
 Trigger invoice communication webhook
 
 ```sh
-flexprice invoices trigger-comms-webhook
+flexprice invoices trigger-comms-webhook <id>
 ```
 
 ## update
@@ -193,7 +279,7 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 </Note>
 
 ```sh
-flexprice invoices update
+flexprice invoices update <id>
 ```
 
 ## void
@@ -201,6 +287,6 @@ flexprice invoices update
 Void invoice
 
 ```sh
-flexprice invoices void
+flexprice invoices void <id>
 ```
 

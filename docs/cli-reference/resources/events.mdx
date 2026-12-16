@@ -28,21 +28,32 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 </Note>
 
 ```sh
-flexprice events analytics
+flexprice events analytics --external_customer_id=<value>
 ```
 
-## huggingface-inference
+## delete
 
-Get Hugging Face inference data
+Delete events
+
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--period_end` | string | yes |  |
+| `--period_start` | string | yes |  |
+| `--skip_payload` | boolean |  | SkipPayload stores the audit row's properties as '' so the deletion leaves no payload copy. Defaults to true: a deletion is usually an erasure, and keeping the payload would defeat it. Send false to retain it. |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
-- `requestIds` (array)
+- `event_ids` (array)
+- `external_customer_ids` (array, required)
+- `feature_ids` (array)
 </Note>
 
 ```sh
-flexprice events huggingface-inference
+flexprice events delete --period_end=<value> --period_start=<value> \
+  --data '{
+    "external_customer_ids": ["<external_customer_id>"]
+  }'
 ```
 
 ## ingest
@@ -75,11 +86,15 @@ Bulk ingest events
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
-- `events` (array)
+- `events` (array, required)
 </Note>
 
 ```sh
-flexprice events ingest-bulk
+flexprice events ingest-bulk --data '{
+  "events": [
+    { "event_name": "<event_name>", "external_customer_id": "<external_customer_id>" }
+  ]
+}'
 ```
 
 ## list
@@ -115,8 +130,15 @@ flexprice events list
 
 Get event
 
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--end_time` | string |  | End of the event timestamp window (RFC3339); defaults to now |
+| `--external_customer_id` | string | yes | External customer ID the event was ingested with |
+| `--id` | string | yes | Event ID |
+| `--start_time` | string |  | Start of the event timestamp window (RFC3339); defaults to 14 days before end_time |
+
 ```sh
-flexprice events retrieve
+flexprice events retrieve --external_customer_id=<value> --id=<value>
 ```
 
 ## usage
@@ -132,7 +154,7 @@ Get usage statistics
 | `--end_time` | string |  |  |
 | `--event_name` | string | yes |  |
 | `--external_customer_id` | string |  |  |
-| `--group_by_property` | string |  | GroupByProperty is the property name in event.properties to group by before aggregating. When set, aggregation is applied per unique value of this property within each bucket, then the per-group results are summed to produce the bucket total. Deprecated: prefer GroupBy []string{"properties.<X>"} for parity with other analytics endpoints. ToUsageParams translates this field into GroupBy when GroupBy is otherwise empty. |
+| `--group_by_property` | string |  | GroupByProperty is the property name in event.properties to group by before aggregating. When set, aggregation is applied per unique value of this property within each bucket, then the per-group results are summed to produce the bucket total. Deprecated: prefer GroupBy []string\{"properties.&lt;X>"\} for parity with other analytics endpoints. ToUsageParams translates this field into GroupBy when GroupBy is otherwise empty. |
 | `--multiplier` | string |  |  |
 | `--property_name` | string |  | will be empty/ignored in case of COUNT |
 | `--start_time` | string |  |  |
