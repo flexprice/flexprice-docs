@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Bubble's Pricing?"
+sidebarTitle: "Bubble Pricing"
+description: "Model Bubble's annual Web Starter subscription in Flexprice"
+---
+
+Bubble displays a monthly equivalent for an annual Web plan. An app owner pays for the year up front, while the app receives fresh capacity each month.
+
+<Frame caption="Bubble plan comparison from the official site, 2026-12-16. This guide models only annual Web Starter subscription.">
+  <img src="/images/pricing-teardowns/bubble/bubble-plan-comparison-2026-12-16.png" alt="Bubble Web plans with annual billing selected, Starter at $32 per month and its AI and workload allowances" />
+</Frame>
+
+[View the official pricing page](https://bubble.io/pricing).
+
+This example covers one web app on Starter at the annual USD rate, within both monthly allowances.
+
+The worked bill excludes mobile plans, other tiers, plugins, additional credits, workload overages, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | No-code app development |
+| Buyer | Web app builders |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual prepayment; Monthly allowances |
+
+## What Bubble charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Web Starter | $32 per month billed annually for one app | Create one annual subscription per app |
+| AI tools | 1,000 AI credits per month. Included credits refresh on the first and unused credits lapse. | Reset the included balance monthly |
+| App activity | 175,000 workload units per month | Track runtime work independently of AI usage |
+
+## Design takeaways
+
+1. **Set the invoice interval from the commitment.** The annual selector still shows a monthly figure. Store the full twelve-month amount so the next invoice falls a year later. [Published terms](https://bubble.io/pricing).
+2. **Keep two usage counters.** Building with AI and running the app consume different units. An app can reach its workload limit with AI credits still available. [Published terms](https://bubble.io/pricing).
+
+## How Bubble's pricing maps to Flexprice
+
+| Bubble concept | Flexprice configuration |
+| --- | --- |
+| annual Web Starter subscription | Fixed annual price of $384.00 USD in advance |
+| Web app | One annual subscription per app |
+| Monthly capacity | Separate monthly counters for AI credits and workload units outside the invoice |
+
+Use the app owner as the customer. The example configures the annual fee. For capacity reporting, use separate monthly SUM meters for `ai_credits` and `workload_units` on an `app_activity` event filtered by app ID. Keep the monthly limits in the app so they refresh independently of the annual subscription.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Bubble annual Web Starter subscription example",
+  "lookup_key": "bubble_pricing_example",
+  "description": "one web app on Starter at the annual USD rate, within both monthly allowances"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full 2027 test year. If you choose a different year, set both the price and subscription to start at midnight UTC on the first day of the same upcoming year.
+
+**annual Web Starter subscription**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_bubble_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "annual Web Starter subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "384.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_bubble_example",
+  "plan_id": "plan_bubble_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_bubble_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+One app costs 12 × $32.00 = **$384.00** on January 1 for the full year. In January, 700 AI credits and 160,000 workload units leave 300 AI credits and 15,000 workload units. The February AI refresh brings the included balance back to 1,000. The next annual fee falls on January 1 of the following year.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Web plan prices, workload units and AI credit refresh rules. [Bubble pricing](https://bubble.io/pricing).
+- Subscription fees due in advance at the start of each billing period. [Bubble billing terms](https://bubble.io/terms).
+
+Pricing checked on 2026-12-16.
+
+## Related guide
+
+[Hybrid pricing](/cookbooks/billing-recipes/hybrid-pricing)
