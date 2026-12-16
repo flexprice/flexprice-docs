@@ -20,6 +20,7 @@ Commitments configured on a subscription line item ([line item commitments](/doc
 | Term | Meaning |
 | --- | --- |
 | **Scope** | The usage a commitment covers: a `subscription`, `group`, `meter` or `price`. It is resolved on every invoice, so prices added later to the subscription or the group are covered. Fixed charges are never in scope. |
+| **Product** | To associate the commitment with a product, include the published product's ID as `product_id` when creating the commitment through the API. This optional association doesn't change the scope. |
 | **Type** | `amount`: `value` is money. `quantity`: `value` is units of the scope's meter. |
 | **Measurement** | `billing_period`: capacity is `value` once per commitment period. `window`: capacity is `value` in every bucket of the scope's bucketed prices, for example every hour. |
 | **Commitment period** | A billing period cut to the commitment's dates. A commitment starting 15 Jan on a monthly subscription billed on the 1st has a first period of 15 Jan to 1 Feb. |
@@ -222,7 +223,11 @@ This distributes calculated charges for display. It does not add another charge.
 
 ## Updating a Commitment
 
-[Update commitment](/api-reference/commitments/update-commitment) changes `name`, `invoice_label`, `invoice_description` and `metadata`. The new label and description apply to invoices generated afterwards. Everything else, including the scope, value, prices, dates, binding and collection method, can't change. Sending `end_date` returns `changing end_date is not supported yet`: terminate the commitment to end it early.
+Use [Update commitment](/api-reference/commitments/update-commitment) to change `name`, `invoice_label`, `invoice_description` or `metadata`. The new label and description apply to invoices generated afterwards.
+
+If the commitment has no product, send `product_id` to `PUT /v1/commitments/{id}` with a published product's ID. Once assigned, you can't replace or clear it. Sending an empty string leaves the association unchanged.
+
+You can't change the scope, value, prices, dates, binding or collection method. To end a commitment early, terminate it instead of sending `end_date`.
 
 ### In the dashboard
 
@@ -262,7 +267,7 @@ Open the commitment's **Commitment actions** menu. Choose **End commitment** to 
 | Event | Fires when |
 | --- | --- |
 | [`commitment.created`](/api-reference/webhook-events/commitmentcreated) | A commitment is created, on its own or with a subscription. `subscription.updated` is sent with it |
-| [`commitment.updated`](/api-reference/webhook-events/commitmentupdated) | A commitment's `name`, `invoice_label`, `invoice_description` or `metadata` changes |
+| [`commitment.updated`](/api-reference/webhook-events/commitmentupdated) | You update a commitment's name, invoice text or metadata, or assign its product |
 | [`commitment.terminated`](/api-reference/webhook-events/commitmentterminated) | A commitment is terminated |
 
 The payload carries the commitment as the API returns it:

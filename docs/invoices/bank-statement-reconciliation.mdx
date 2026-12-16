@@ -35,6 +35,15 @@ Flexprice looks for customer and invoice matches in the background. Suggestions 
 
 For a credit that isn't a customer payment, send `POST /v1/transactions/{id}/ignore` with a body such as `{"reason":"Interest payment"}`. To return an ignored line to review, send a reason to `POST /v1/transactions/{id}/reopen`.
 
+## Retry matching
+
+If matching fails, send `POST /v1/transactions/imports/{file_sha256}/retry` with payment write access instead of uploading the statement again.
+
+* Omit the body to reset only pending credits marked `suggestion_failed`.
+* Send `{"all_pending":true}` to replace existing suggestions too. This resets all classified pending credits without an assigned customer or saved split.
+
+Neither option resets credits with a customer or split, or credits you've confirmed or ignored. A `202 Accepted` response includes the current import progress and `reset`, the number of credits returned to matching. If matching never started, `reset` can be zero while Flexprice processes the unclassified credits. Check progress again before reviewing the suggestions.
+
 ## Confirm the split
 
 Choose one customer and up to 100 distinct finalized invoices in the credit's currency. Each amount must be positive, use the currency's precision and fit within the invoice's outstanding balance. The total can't exceed the credit.
