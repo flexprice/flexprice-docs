@@ -24,6 +24,7 @@ Add addon to subscription
 |---|---|---|
 | `--addon_id` | string | yes |
 | `--cadence` | string |  |
+| `--change_at` | string |  |
 | `--proration_behavior` | string |  |
 | `--start_date` | string |  |
 | `--subscription_id` | string | yes |
@@ -32,6 +33,7 @@ Add addon to subscription
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
 - `checkout` (object)
+- `coupons` (array)
 - `line_item_commitments` (object)
 - `metadata` (object)
 - `override_line_items` (array)
@@ -55,8 +57,8 @@ Cancel subscription
 
 | Flag | Type | Required | Description |
 |---|---|---|---|
-| `--cancel_at` | string |  | CancelAt is the exact date/time when the subscription should be cancelled. Required for cancellation_type "scheduled_date"; optional for "immediate" (past dates only — backdated cancellation). For "scheduled_date", accepts both future dates (deferred cancellation) and past dates (backdated cancellation). For "immediate", accepts past/current dates only; use "scheduled_date" for future dates. |
-| `--cancel_immediately_inovice_policy` | string |  |  |
+| `--cancel_at` | string |  | CancelAt is the exact date/time when the subscription should be cancelled. Required for cancellation_type "scheduled_date"; optional for "immediate" (past dates only, backdated cancellation). For "scheduled_date", accepts both future dates (deferred cancellation) and past dates (backdated cancellation). For "immediate", accepts past/current dates only; use "scheduled_date" for future dates. |
+| `--cancel_immediately_invoice_policy` | string |  |  |
 | `--cancellation_type` | string | yes |  |
 | `--proration_behavior` | string |  |  |
 | `--reason` | string |  | Reason for cancellation (for audit and business intelligence) |
@@ -89,6 +91,31 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 flexprice subscriptions change-execute --billing_cadence=<value> --billing_cycle=<value> --billing_period=<value> --proration_behavior=<value> --target_plan_id=<value>
 ```
 
+## change-execute-v2
+
+Execute a plan change (v2, swap in place)
+
+| Flag | Type | Required |
+|---|---|---|
+| `--billing_period_behaviour` | string |  |
+| `--change_at` | string |  |
+| `--idempotency_key` | string |  |
+| `--proration_behavior` | string | yes |
+| `--target_plan_id` | string | yes |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `billing_period_config` (object)
+- `entity_policies` (object)
+- `metadata` (object)
+- `on_conflict_policies` (object)
+</Note>
+
+```sh
+flexprice subscriptions change-execute-v2 --proration_behavior=<value> --target_plan_id=<value>
+```
+
 ## change-preview
 
 Preview subscription plan change
@@ -113,6 +140,31 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 flexprice subscriptions change-preview --billing_cadence=<value> --billing_cycle=<value> --billing_period=<value> --proration_behavior=<value> --target_plan_id=<value>
 ```
 
+## change-preview-v2
+
+Preview a plan change (v2, swap in place)
+
+| Flag | Type | Required |
+|---|---|---|
+| `--billing_period_behaviour` | string |  |
+| `--change_at` | string |  |
+| `--idempotency_key` | string |  |
+| `--proration_behavior` | string | yes |
+| `--target_plan_id` | string | yes |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `billing_period_config` (object)
+- `entity_policies` (object)
+- `metadata` (object)
+- `on_conflict_policies` (object)
+</Note>
+
+```sh
+flexprice subscriptions change-preview-v2 --proration_behavior=<value> --target_plan_id=<value>
+```
+
 ## create
 
 Create subscription
@@ -125,18 +177,21 @@ Create subscription
 | `--billing_period` | string | yes |  |
 | `--billing_period_count` | integer |  |  |
 | `--collection_method` | string |  |  |
-| `--commitment_amount` | string |  |  |
+| `--commitment_amount` | string |  | Deprecated: use POST /commitments instead. |
 | `--commitment_duration` | string |  |  |
 | `--currency` | string | yes |  |
 | `--customer_id` | string |  | CustomerID takes priority over ExternalCustomerID when both are provided. |
-| `--enable_true_up` | boolean |  |  |
+| `--enable_true_up` | boolean |  | Deprecated: use POST /commitments instead. |
 | `--end_date` | string |  |  |
 | `--external_customer_id` | string |  |  |
 | `--gateway_payment_method_id` | string |  |  |
+| `--line_item_grouping` | string |  |  |
 | `--lookup_key` | string |  |  |
-| `--overage_factor` | string |  |  |
+| `--overage_factor` | string |  | Deprecated: use POST /commitments instead. |
 | `--payment_behavior` | string |  |  |
 | `--payment_terms` | string |  |  |
+| `--payment_terms_days` | integer |  | PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS. |
+| `--payment_terms_type` | string |  |  |
 | `--plan_id` | string | yes |  |
 | `--proration_behavior` | string |  |  |
 | `--start_date` | string |  |  |
@@ -149,8 +204,11 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 
 - `addons` (array)
 - `checkout` (object)
+- `commitments` (array)
 - `coupons` (array)
 - `credit_grants` (array)
+- `fx_rates` (array)
+- `include_price_ids` (array)
 - `inheritance` (object)
 - `line_item_commitments` (object)
 - `line_item_coupons` (object)
@@ -159,7 +217,9 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 - `override_entitlements` (array)
 - `override_line_items` (array)
 - `phases` (array)
+- `settings` (object)
 - `subscription_coupons` (array)
+- `subscription_entitlement_grants` (array)
 - `tax_rate_overrides` (array)
 </Note>
 
@@ -173,27 +233,6 @@ Get subscription entitlements
 
 ```sh
 flexprice subscriptions entitlements
-```
-
-## execute-subscription-plan-change-v2
-
-Execute a plan change (v2, swap in place)
-
-| Flag | Type | Required |
-|---|---|---|
-| `--idempotency_key` | string |  |
-| `--proration_behavior` | string | yes |
-| `--target_plan_id` | string | yes |
-
-<Note>
-These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
-
-- `entity_policies` (object)
-- `metadata` (object)
-</Note>
-
-```sh
-flexprice subscriptions execute-subscription-plan-change-v2 --proration_behavior=<value> --target_plan_id=<value>
 ```
 
 ## list
@@ -248,10 +287,13 @@ Execute subscription modification
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
+- `addon_bulk_params` (object)
+- `addon_params` (object)
 - `checkout` (object)
 - `coupon_params` (object)
 - `grouped_invoicing_params` (object)
 - `inheritance_params` (object)
+- `line_item_change_params` (object)
 - `quantity_change_params` (object)
 - `tax_params` (object)
 - `trial_end_params` (object)
@@ -272,10 +314,13 @@ Preview subscription modification
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
+- `addon_bulk_params` (object)
+- `addon_params` (object)
 - `checkout` (object)
 - `coupon_params` (object)
 - `grouped_invoicing_params` (object)
 - `inheritance_params` (object)
+- `line_item_change_params` (object)
 - `quantity_change_params` (object)
 - `tax_params` (object)
 - `trial_end_params` (object)
@@ -285,25 +330,24 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 flexprice subscriptions modify-preview --type=<value>
 ```
 
-## preview-subscription-plan-change-v2
+## pause
 
-Preview a plan change (v2, swap in place)
+Pause subscription
 
-| Flag | Type | Required |
-|---|---|---|
-| `--idempotency_key` | string |  |
-| `--proration_behavior` | string | yes |
-| `--target_plan_id` | string | yes |
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--pause_grace_period_days` | integer |  | PauseGracePeriodDays cancels the subscription if it is not resumed within these days. @Description Must not go past the current period end. When omitted, the pause_grace_period_days of the subscription_config setting is used, capped at the period end, and without it the subscription is cancelled at the current period end if it is still paused. @Example 15 |
+| `--proration_behavior` | string |  |  |
+| `--reason` | string |  | Reason for pausing the subscription @Description Optional reason for the pause. Maximum 255 characters @Example "Customer requested temporary suspension" |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
-- `entity_policies` (object)
 - `metadata` (object)
 </Note>
 
 ```sh
-flexprice subscriptions preview-subscription-plan-change-v2 --proration_behavior=<value> --target_plan_id=<value>
+flexprice subscriptions pause
 ```
 
 ## remove-addon
@@ -313,12 +357,27 @@ Remove addon from subscription
 | Flag | Type | Required | Description |
 |---|---|---|---|
 | `--addon_association_id` | string | yes |  |
+| `--change_at` | string |  |  |
 | `--effective_date` | string |  | EffectiveDate defaults to period end when nil; mid-period with create_prorations issues a wallet credit. |
 | `--proration_behavior` | string |  |  |
 | `--reason` | string |  |  |
 
 ```sh
 flexprice subscriptions remove-addon --addon_association_id=<value>
+```
+
+## resume
+
+Resume subscription
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `metadata` (object)
+</Note>
+
+```sh
+flexprice subscriptions resume
 ```
 
 ## retrieve
@@ -352,9 +411,18 @@ Update subscription
 | Flag | Type | Required | Description |
 |---|---|---|---|
 | `--cancel_at` | string |  |  |
-| `--cancel_at_period_end` | boolean |  |  |
+| `--cancel_at_period_end` | boolean |  | Pointer so omitting the field leaves the stored value unchanged; sending it sets the flag. |
 | `--parent_subscription_id` | string |  | ParentSubscriptionID sets or clears the parent subscription. Omit to leave unchanged; send "" to clear. |
+| `--payment_terms_days` | integer |  | PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS. |
+| `--payment_terms_type` | string |  |  |
+| `--proration_behavior` | string |  |  |
 | `--status` | string |  |  |
+
+<Note>
+These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
+
+- `settings` (object)
+</Note>
 
 ```sh
 flexprice subscriptions update
