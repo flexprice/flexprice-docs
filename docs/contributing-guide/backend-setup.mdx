@@ -14,7 +14,7 @@ description: "Complete guide to setting up the Flexprice backend development env
 
 ## Quick Setup with Docker Compose
 
-The easiest way to get started is using our Docker Compose setup:
+To run the API, consumer, and worker in containers, use `make dev-setup`. To test code from your checkout instead, [run the backend from source](#run-the-backend-from-source). Choose one setup at a time because they share host ports.
 
 ```bash
 # Clone the repository
@@ -60,17 +60,43 @@ make build-image
 make start-flexprice
 ```
 
-## Running Without Docker
+## Run the backend from source
 
-If you prefer to run the application directly:
+Use the Go version in `go.mod`, Python 3, Make, Bash, curl, and Docker Compose 2.24.4 or later. Docker must use a local Unix socket. Stop any other Flexprice stack using the same ports.
+
+From the root of your Flexprice checkout, run:
 
 ```bash
-# Start the required infrastructure
-docker compose up -d postgres kafka clickhouse temporal temporal-ui
-
-# Run the application locally
-go run cmd/server/main.go
+make local-backend
 ```
+
+Compose starts PostgreSQL, ClickHouse, Redis, Kafka, Temporal, and the Temporal UI. The command creates the `flexprice_local` PostgreSQL database, applies PostgreSQL and ClickHouse migrations, and initializes Kafka topics. It reads the checked-in `.env.local` instead of your root `.env` and runs the API, consumers, and Temporal workers together in the foreground.
+
+### Verify your changes
+
+When the API is listening at `http://127.0.0.1:8080`, open a second terminal in the same checkout:
+
+```bash
+make local-verify
+```
+
+The default run checks authentication, wallet transactions, usage events, Temporal price sync, and the `opening` and `validation` billing scenarios. Each run creates a test tenant and revokes its temporary API key afterward. The test data stays in the local database.
+
+Set `LOCAL_SUITE` to `auth`, `events`, `temporal`, or `billing` to run one suite. For example, to check only subscription changes:
+
+```bash
+make local-verify LOCAL_SUITE=billing BM_FAMILIES=change
+```
+
+### Restart or stop the local backend
+
+Press Ctrl+C in the first terminal and rerun `make local-backend` to rebuild after a code change. To stop the dependencies without deleting your data, press Ctrl+C and run:
+
+```bash
+docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.local.yml stop
+```
+
+For other Compose commands such as `ps` and `logs`, use the same flags to target the `flexprice-local` project. If you set `COMPOSE_PROJECT_NAME` at startup, use the same value.
 
 ## Project Structure
 
@@ -191,7 +217,7 @@ make test-coverage    # Run all tests and generate coverage report
 
 - Host: localhost
 - Port: 5432
-- Database: flexprice
+- Database: `flexprice` for `make dev-setup` or `flexprice_local` for `make local-backend`
 - Username: flexprice
 - Password: flexprice123
 
@@ -227,8 +253,7 @@ The API documentation is available in OpenAPI 3.0 format at `docs/swagger/swagge
    - Current Value: `http://localhost:8080/v1`
 
    - Variable: `apiKey`
-   - Initial Value: `0cc505d7b917e0b1f25ccbea029dd43f4002edfea46b7f941f281911246768fe`
-   - Current Value: `0cc505d7b917e0b1f25ccbea029dd43f4002edfea46b7f941f281911246768fe`
+   - Use a private API key for your local environment. The temporary key from `make local-verify` is only for the test run.
 
 ## Troubleshooting
 
