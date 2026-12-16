@@ -91,6 +91,37 @@ Purchased credit top-up refers to credits that a customer buys. We support two t
 - **Purchased Credits (With Invoice)** - Invoice-based top-up with payment tracking
 ---
 
+## Retry an API Top-Up
+
+Give each top-up a unique, non-empty `idempotency_key` in the body of `POST /v1/wallets/{id}/top-up`. Save the key with your order before sending the request. If you lose the response to this direct purchase, resend the same request with the same key:
+
+```json
+{
+  "credits_to_add": "100",
+  "transaction_reason": "PURCHASED_CREDIT_DIRECT",
+  "idempotency_key": "topup-order-8841"
+}
+```
+
+If you omit the key or send an empty string, Flexprice generates one from the wallet ID, credit quantity, transaction reason, and current minute. A retry at 12:01:00 for a request at 12:00:59 can credit the wallet twice. If the original request had no key, check the wallet's transactions before sending another top-up.
+
+A duplicate key returns `409 Conflict` instead of the original direct purchase. The key can belong to another wallet transaction in the same environment. To verify the result, send this body to `POST /v1/wallets/transactions/search`:
+
+```json
+{
+  "filters": [
+    {
+      "field": "idempotency_key",
+      "operator": "eq",
+      "data_type": "string",
+      "value": { "string": "topup-order-8841" }
+    }
+  ]
+}
+```
+
+Confirm that the result is a `credit` for the expected `wallet_id`, `credit_amount`, and `transaction_reason`. Only count it as applied if `transaction_status` is `completed`. Don't switch to a fresh key while the outcome is uncertain.
+
 ## Purchased Credit Top-Up (with Invoice)
 
 The invoice-based top-up workflow provides comprehensive payment tracking and record-keeping for credit purchases.
@@ -176,6 +207,7 @@ The flow above finalizes an invoice and waits for you to record payment. If you 
 POST /wallets/wallet_01KY1TRVGSC4YVB3XAMFV66EC5/top-up
 {
   "credits_to_add": "500",
+  "idempotency_key": "topup-order-8842",
   "transaction_reason": "PURCHASED_CREDIT_INVOICED",
   "checkout": {
     "payment_provider": "razorpay",
@@ -194,7 +226,8 @@ The wallet balance does not move. Flexprice creates a pending wallet transaction
     "id": "wtxn_01KY9HQ95BGBN77GZXZ45W6B6W",
     "transaction_status": "pending",
     "transaction_reason": "PURCHASED_CREDIT_INVOICED",
-    "credits": "500"
+    "credit_amount": "500",
+    "idempotency_key": "topup-order-8842"
   },
   "invoice_id": "inv_01KY9HBFHBX2JBD01QZTS109D2",
   "checkout_session": {
@@ -208,13 +241,15 @@ The wallet balance does not move. Flexprice creates a pending wallet transaction
 }
 ```
 
-Redirect the customer to `checkout_session.payment_action.url`. When the payment succeeds, the invoice is finalized, the transaction moves to `completed`, and the 500 credits land in the wallet.
+Before redirecting the customer to `checkout_session.payment_action.url`, check that `wallet_transaction.idempotency_key` matches your order. A retry can return a session for a different purchase on the same wallet. Don't use `supersede` to retry: it expires the open session instead of resuming it.
+
+When the payment succeeds, the invoice is finalized, the transaction moves to `completed`, and the 500 credits land in the wallet.
 
 | Behavior | Detail |
 |----------|--------|
 | Supported reason | `checkout` requires `transaction_reason: "PURCHASED_CREDIT_INVOICED"`. Any other reason returns a validation error |
 | Auto-complete override | If your environment has auto-complete enabled for purchased credit transactions, `checkout` overrides it. The transaction always stays pending until the payment clears |
-| One session per wallet | A second pay-first top-up on the same wallet is rejected while a session is open |
+| One session per wallet | By default, if a top-up session is still open for the wallet, Flexprice returns that session with HTTP `200` and `checkout_session.entity_creation_result.status` set to `failed_already_exists` |
 | If payment never happens | On failure or expiry the draft invoice and the pending transaction are archived, and the balance is unchanged |
 
 <Note>

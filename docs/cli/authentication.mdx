@@ -1,31 +1,106 @@
 ---
 title: "Authentication"
-description: "How API keys, environments, and profiles fit together in the Flexprice CLI"
+description: "Sign in to the Flexprice CLI through your browser or with an API key, and choose the environment it works in"
 ---
 
-## One API key, one environment
+The Flexprice CLI signs you in through your browser, the same way you sign in to the dashboard. Scripts, CI jobs, and machines without a browser use an API key instead. Either way, the CLI saves the result as a **profile** that later commands use.
 
-An API key belongs to exactly one environment. There is no `--environment` flag, because the key itself already determines it. Switching environments means switching **profiles**.
+| | Browser login | API key |
+| --- | --- | --- |
+| **Command** | `flexprice login` | `flexprice login --api-key sk_...` |
+| **Reaches** | Every environment in your account | The one environment the key belongs to |
+| **Change environment** | `flexprice switch` | Use another profile |
+| **Use it for** | Working in a terminal on your own machine | CI, scripts, SSH sessions, SAML SSO accounts, and self-hosted Flexprice |
 
-A profile bundles three things: a stored API key, the region it belongs to, and an optional label you choose.
+## Signing in through your browser
+
+`flexprice init` is the guided path for a first run. `flexprice login` does the same without the introduction.
+
+```sh
+flexprice login
+```
+
+<Steps>
+  <Step title="Choose a data region">
+    Pick the region your account is in, or pass it with `--region us` or `--region in`.
+  </Step>
+  <Step title="Authorize the CLI">
+    Your browser opens a page that shows the account you are signed in to and its environments. Choose the environment to work in, then click **Authorize**.
+  </Step>
+  <Step title="Return to the terminal">
+    The CLI confirms the account and the environment:
+
+    ```
+    ✓ Signed in as you@example.com
+    ✓ Using environment Production
+    ```
+  </Step>
+</Steps>
+
+If the browser does not open, copy the link the CLI prints. Open it on the same machine, because the browser hands the result back to the CLI there.
+
+The profile is named after the region, such as `us` or `in`. Pass `--profile-name` to choose another name.
 
 <Warning>
-  The API does not report which environment a key belongs to, so the CLI cannot tell you either. Label your profiles yourself with `--label`, and check with `flexprice whoami` before doing anything destructive.
+  A browser session can act in every environment in your account, including production. Check the current one with `flexprice whoami` before doing anything destructive.
 </Warning>
 
-## Setting up CLI authentication
+### Switching environments
 
-`flexprice init` is the guided path: it prompts for a region and key, verifies the key against the API, and stores it as the `default` profile.
-
-```sh
-flexprice init
-```
-
-To add more environments later, use `login`:
+`flexprice switch` changes the environment without opening the browser:
 
 ```sh
-flexprice login --label "production"
+flexprice switch            # choose from a list
+flexprice switch Sandbox    # by name or ID
 ```
+
+Every command uses the profile's current environment. There is no environment flag for a single command. `flexprice env list` shows all your environments and marks the current one:
+
+```
+ENVIRONMENT  TYPE         ID           CURRENT
+Production   production   env_01J8...  *
+Sandbox      development  env_01J9...
+```
+
+### Using a different account
+
+The browser page uses the account you are already signed in to there. To use another account, click **Cancel**, sign out of the dashboard in that browser, and run `flexprice login` again.
+
+If a profile with the same name belongs to another account, the CLI asks before replacing it. To keep both, pass `--profile-name`.
+
+### Signing out
+
+```sh
+flexprice logout
+```
+
+This ends the CLI's session and removes the profile from your machine. Your browser stays signed in to the dashboard.
+
+## Signing in with an API key
+
+Use an API key when a browser is not an option:
+
+- **CI and scripts**, where nobody can approve a sign-in
+- **SSH sessions**, where the browser is on another machine
+- **SAML SSO accounts**, which browser login does not support
+- **Self-hosted Flexprice**, or any custom `--base-url`
+
+```sh
+flexprice login --api-key sk_... --region us    # verify and store a key
+flexprice login --api-key - --region us         # type the key without showing it, or pipe it in
+```
+
+`--api-key -` keeps the key out of your shell history and the process list.
+
+An API key belongs to exactly one environment, so `flexprice switch` does not apply. Store one profile per environment instead:
+
+```sh
+flexprice login --api-key sk_... --region us --profile-name production --label "production"
+```
+
+<Warning>
+  The API does not report which environment a key belongs to, so the CLI cannot tell you either. Label key profiles yourself with `--label`.
+</Warning>
 
 ## Working with multiple CLI profiles
 
@@ -33,21 +108,19 @@ flexprice login --label "production"
 flexprice config list                    # every stored profile
 flexprice -p production customers list   # use one for a single command
 flexprice config use production          # change the default
-flexprice logout -p production           # remove a profile and its key
+flexprice logout -p production           # remove a profile and its credentials
 ```
-
-`flexprice env list` shows every environment in your tenant, which is useful for orientation — but remember it cannot tell you which one your active key maps to.
 
 ## How the CLI resolves credentials
 
-When more than one source could supply a key, the CLI resolves in this order and stops at the first match:
+When more than one source could supply credentials, the CLI resolves in this order and stops at the first match:
 
 <Steps>
   <Step title="The --api-key flag">
     Highest precedence. Intended for CI and one-off commands.
   </Step>
   <Step title="The FLEXPRICE_API_KEY environment variable">
-    Overrides any stored profile. The usual choice for CI, since it keeps the key out of your shell history and process list.
+    Overrides any stored profile, including a browser session. The usual choice for CI, since it keeps the key out of your shell history and process list.
   </Step>
   <Step title="The stored profile">
     Either the one named by `-p/--profile`, or your default profile.
@@ -57,29 +130,29 @@ When more than one source could supply a key, the CLI resolves in this order and
 The API base URL resolves separately, on the same first-match basis: `--base-url`, then `--region`, then the region stored on the active profile.
 
 <Note>
-  A key on its own does not identify a region. If you pass `--api-key` without a stored profile, you must also pass `--region` or `--base-url` — otherwise the CLI stops and tells you so rather than guessing.
+  A key on its own does not identify a region. If you pass `--api-key` without a stored profile, you must also pass `--region` or `--base-url`. Otherwise the CLI stops and tells you so rather than guessing.
 </Note>
 
-## Where the CLI stores your API key
+A browser session only works with the region you signed in to. To use another region, run `flexprice login --region <region>`.
 
-Keys go in your operating system's keychain when one is available. Where it is not — inside a container, or a CI runner — the CLI falls back to an encrypted file at `~/.flexprice/keys`.
+## Where the CLI stores your credentials
 
-`flexprice whoami` reports which backend is in use:
+API keys and browser sessions go in your operating system's keychain when one is available. Where it is not, such as inside a container or on a CI runner, the CLI falls back to an encrypted file at `~/.flexprice/keys`.
 
-```sh
-flexprice whoami
-```
+`flexprice whoami` shows which profile is active and what kind of credentials it uses:
 
 ```
-Profile:      default
-Label:        production
+Profile:      us
+Signed in as: you@example.com
 Region:       us
+Environment:  Production (production)
 Base URL:     https://us.api.flexprice.io/v1
-Key backend:  encrypted file (~/.flexprice/keys)
-Key:          sk_test_…4b
+Credentials:  OAuth
 ```
 
-Non-secret settings live in `~/.flexprice/config.toml`. **Keys are never written there.**
+Non-secret settings live in `~/.flexprice/config.toml`. **Keys and session tokens are never written there.**
+
+The CLI renews a browser session automatically. If the session can no longer be renewed, commands stop with `your session has ended; run: flexprice login`.
 
 ## Authenticating the CLI in CI
 
@@ -90,7 +163,7 @@ export FLEXPRICE_API_KEY=sk_...
 flexprice --region us customers list --output json
 ```
 
-No `init` or `login` step is needed — the environment variable takes precedence over stored profiles, so nothing has to be configured on the runner.
+No `init` or `login` step is needed. The environment variable takes precedence over stored profiles, so nothing has to be configured on the runner.
 
 ## Next steps after CLI authentication
 

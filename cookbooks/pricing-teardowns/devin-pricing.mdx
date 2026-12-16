@@ -1,0 +1,130 @@
+---
+title: "Can Flexprice Handle Devin's Pricing?"
+sidebarTitle: "Devin Pricing"
+description: "Model Devin's Teams monthly funding in Flexprice"
+---
+
+Devin turns the Teams subscription payment into shared spending credit. A team pays $80 per month for up to 100 members, and the work those members run draws on the same balance.
+
+<Frame caption="Devin plan comparison from the official site, 2026-12-16. This guide models only Teams monthly funding.">
+  <img src="/images/pricing-teardowns/devin/devin-plan-comparison-2026-12-16.png" alt="Devin Teams at $80 per month for up to 100 members beside the Enterprise offering" />
+</Frame>
+
+[View the official pricing page](https://devin.ai/pricing).
+
+This example covers one Teams subscription in USD with twelve members and a shared on-demand balance.
+
+The worked bill excludes individual plans, Enterprise, plan changes, additional purchases, model-specific usage rates, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Credits |
+| Industry | AI software development |
+| Buyer | Engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepayment; Shared on-demand credits |
+
+## What Devin charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Teams | $80 per month for up to 100 members, with no per-seat fee | Charge one team subscription |
+| Monthly funding | The subscription payment adds $80 to the shared on-demand balance | Record one deposit after payment |
+| Extra purchases | Admins can buy more credits. Purchased on-demand credits roll over without expiry. | Preserve unused purchased funds across renewals |
+
+## Design takeaways
+
+1. **Treat membership as an access limit.** Inviting a twelfth member changes who can draw on the balance. The subscription quantity stays at one. [Published terms](https://devin.ai/pricing).
+2. **Reconcile deposits against payments.** The recurring payment funds usage. Match each deposit to a paid invoice so a repeated payment notification cannot fund the team twice. [Published terms](https://docs.devin.ai/admin/billing/self-serve).
+
+## How Devin's pricing maps to Flexprice
+
+| Devin concept | Flexprice configuration |
+| --- | --- |
+| Teams monthly funding | Fixed monthly price of $80.00 USD in advance |
+| Team membership | One subscription per team with a 100-member limit enforced in the app |
+| Shared funding | One prepaid wallet top-up per paid subscription invoice |
+
+Create one customer per team. The requests configure the recurring fee. To mirror the funding step, maintain one prepaid USD wallet at one credit per dollar. After confirming payment, record an [already-paid top-up](/docs/wallet/top-up) for 80 credits with invoicing off. Track the paid invoice ID in a durable ledger and reconcile uncertain results against wallet transactions before retrying. Keep this usage balance isolated from subscription invoice settlement.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Devin Teams monthly funding example",
+  "lookup_key": "devin_pricing_example",
+  "description": "one Teams subscription in USD with twelve members and a shared on-demand balance"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Teams monthly funding**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_devin_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Teams monthly funding",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "80.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_devin_example",
+  "plan_id": "plan_devin_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_devin_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+## Worked bill
+
+For twelve members the opening invoice is 1 × $80.00 = **$80.00**. Starting from zero, a confirmed payment funds $80.00 of work. If the team consumes $53.50 of that value, $26.50 remains. The consumption reduces the balance without a second invoice for the same work.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Monthly Teams price, member limit and shared funding. [Devin pricing](https://devin.ai/pricing).
+- Prepaid balance, top-ups and rollover of purchased credits. [Devin billing terms](https://docs.devin.ai/admin/billing/self-serve).
+
+Pricing checked on 2026-12-16.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

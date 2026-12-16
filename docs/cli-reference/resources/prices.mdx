@@ -13,7 +13,8 @@ Create price
 | `--amount` | string |  |  |
 | `--billing_model` | string | yes |  |
 | `--billing_period` | string | yes |  |
-| `--billing_period_count` | integer |  |  |
+| `--billing_period_count` | integer | yes |  |
+| `--bucket_size` | string |  |  |
 | `--currency` | string | yes |  |
 | `--description` | string |  |  |
 | `--display_name` | string |  |  |
@@ -26,6 +27,7 @@ Create price
 | `--meter_id` | string |  |  |
 | `--min_quantity` | integer |  | MinQuantity is the minimum quantity of the price |
 | `--price_unit_type` | string | yes |  |
+| `--product_id` | string |  |  |
 | `--start_date` | string |  |  |
 | `--tier_mode` | string |  |  |
 | `--trial_period_days` | integer |  |  |
@@ -42,7 +44,7 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 </Note>
 
 ```sh
-flexprice prices create --billing_model=<value> --billing_period=<value> --currency=<value> --entity_id=<value> --entity_type=<value> --invoice_cadence=<value> --price_unit_type=<value> --type=<value>
+flexprice prices create --amount=<value> --billing_model=<value> --billing_period=<value> --billing_period_count=<value> --currency=<value> --entity_id=<value> --entity_type=<value> --invoice_cadence=<value> --price_unit_type=<value> --type=<value>
 ```
 
 ## create-bulk
@@ -52,11 +54,26 @@ Create prices in bulk
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
-- `items` (array)
+- `items` (array, required)
 </Note>
 
 ```sh
-flexprice prices create-bulk
+flexprice prices create-bulk --data '{
+  "items": [
+    {
+      "entity_type": "PLAN",
+      "entity_id": "<plan_id>",
+      "type": "FIXED",
+      "amount": "10",
+      "currency": "usd",
+      "price_unit_type": "FIAT",
+      "billing_model": "FLAT_FEE",
+      "billing_period": "MONTHLY",
+      "billing_period_count": 1,
+      "invoice_cadence": "ADVANCE"
+    }
+  ]
+}'
 ```
 
 ## delete
@@ -68,28 +85,37 @@ Delete price
 | `--end_date` | string |  |
 
 ```sh
-flexprice prices delete
+flexprice prices delete <id>
+```
+
+## history
+
+Get price history
+
+```sh
+flexprice prices history <id>
 ```
 
 ## list
 
 Query prices
 
-| Flag | Type | Required |
-|---|---|---|
-| `--allow_expired_prices` | boolean |  |
-| `--end_time` | string |  |
-| `--entity_type` | string |  |
-| `--expand` | string |  |
-| `--limit` | integer |  |
-| `--offset` | integer |  |
-| `--order` | string |  |
-| `--parent_price_id` | string |  |
-| `--sort` | string |  |
-| `--start_date_lt` | string |  |
-| `--start_time` | string |  |
-| `--status` | string |  |
-| `--subscription_id` | string |  |
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--allow_expired_prices` | boolean |  |  |
+| `--end_time` | string |  |  |
+| `--entity_type` | string |  |  |
+| `--expand` | string |  |  |
+| `--limit` | integer |  |  |
+| `--offset` | integer |  |  |
+| `--order` | string |  |  |
+| `--parent_price_id` | string |  |  |
+| `--sort` | string |  |  |
+| `--start_date_lt` | string |  |  |
+| `--start_time` | string |  |  |
+| `--status` | string |  |  |
+| `--subscription_id` | string |  |  |
+| `--updated_after` | string |  | UpdatedAfter matches prices edited since the given time. TimeRangeFilter above filters on created_at, so it cannot see an edit to an existing price. |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
@@ -100,6 +126,7 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 - `meter_ids` (array)
 - `plan_ids` (array)
 - `price_ids` (array)
+- `product_ids` (array)
 </Note>
 
 ```sh
@@ -111,7 +138,7 @@ flexprice prices list
 Get price by lookup key
 
 ```sh
-flexprice prices lookup
+flexprice prices lookup <lookup_key>
 ```
 
 ## retrieve
@@ -119,7 +146,7 @@ flexprice prices lookup
 Get price
 
 ```sh
-flexprice prices retrieve
+flexprice prices retrieve <id>
 ```
 
 ## update
@@ -130,12 +157,14 @@ Update price
 |---|---|---|---|
 | `--amount` | string |  | Amount is the new price amount that overrides the original price (optional) |
 | `--billing_model` | string |  |  |
+| `--bucket_size` | string |  |  |
 | `--description` | string |  |  |
 | `--display_name` | string |  |  |
 | `--effective_from` | string |  |  |
 | `--group_id` | string |  | GroupID is the id of the group to update the price in. If not provided (nil), the group will not be changed If provided as empty string (""), the group will be removed (price will be ungrouped) If provided as a group ID, the price will be assigned to that group (must exist and be published) |
 | `--lookup_key` | string |  | All price fields that can be updated Non-critical fields (can be updated directly) |
 | `--price_unit_amount` | string |  | PriceUnitAmount is the price unit amount (for CUSTOM price unit type, FLAT_FEE/PACKAGE billing models) |
+| `--product_id` | string |  | ProductID sets the price's product while it has none; once set it never changes. |
 | `--tier_mode` | string |  |  |
 
 <Note>
@@ -148,6 +177,6 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 </Note>
 
 ```sh
-flexprice prices update
+flexprice prices update <id>
 ```
 

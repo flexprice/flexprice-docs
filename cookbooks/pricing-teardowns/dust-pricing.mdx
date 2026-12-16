@@ -1,0 +1,137 @@
+---
+title: "Can Flexprice Handle Dust's Pricing?"
+sidebarTitle: "Dust Pricing"
+description: "Model Dust's monthly Business Pro seats in Flexprice"
+---
+
+Dust bills a Business workspace for its paid seats. Each Pro member gets a separate monthly credit balance, so the invoice quantity and the balance available to an individual answer different questions.
+
+<Frame caption="Dust plan comparison from the official site, 2026-12-16. This guide models only monthly Business Pro seats.">
+  <img src="/images/pricing-teardowns/dust/dust-plan-comparison-2026-12-16.png" alt="Dust Business monthly selector showing Pro at $30 with 8,000 credits and Max at $150 with 40,000 credits" />
+</Frame>
+
+[View the official pricing page](https://dust.tt/home/pricing).
+
+This example covers three unchanged Pro seats on monthly USD billing for one Business workspace.
+
+The worked bill excludes Max and Free seats, annual subscriptions, roster changes, extra credit purchases, Enterprise, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Credits |
+| Industry | AI agents |
+| Buyer | Business teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly prepaid seats; Individual credit resets |
+
+## What Dust charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro seat | $30 per month excluding VAT, billed up front on the subscription anniversary | Use the opening Pro count as the price quantity |
+| Included credits | 8,000 per Pro seat each month with no rollover | Keep balances by member |
+| New seats | Dust prorates mid-period additions and invoices them the next month | Track additions separately from the opening count |
+
+## Design takeaways
+
+1. **Preserve the owner of each credit.** A Pro member who uses all 8,000 credits cannot draw on a colleague’s unused individual allowance. Show each member their own remaining balance. [Published terms](https://docs.dust.tt/docs/user-documentation/admins/usage-seats-and-credits/credit-management).
+2. **Keep dated seat changes.** The opening roster determines the advance fee. A later addition also needs an effective date so the next invoice can include the partial period. [Published terms](https://docs.dust.tt/docs/user-documentation/admins/billing/subscriptions-and-payments).
+
+## How Dust's pricing maps to Flexprice
+
+| Dust concept | Flexprice configuration |
+| --- | --- |
+| monthly Business Pro seats | Fixed monthly price of $30.00 USD in advance |
+| Pro roster | Subscription line item with quantity three |
+| Member credits | Individual monthly ledger with 8,000 credits per Pro member |
+
+Use the workspace as the customer and a [line-item override](/docs/subscriptions/plan-price-overrides) for its three Pro seats. The example configures the seat charge. Track the monthly allocation in a separate member ledger keyed by seat and credit period. Expire the unused allocation before issuing the next one.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Dust monthly Business Pro seats example",
+  "lookup_key": "dust_pricing_example",
+  "description": "three unchanged Pro seats on monthly USD billing for one Business workspace"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**monthly Business Pro seats**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_dust_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "monthly Business Pro seats",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "30.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_dust_example",
+  "plan_id": "plan_dust_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_dust_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_dust_base_example",
+      "quantity": "3"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Three Pro seats cost 3 × $30.00 = **$90.00** at the start of the month. Members using 8,000, 6,000 and 1,000 credits have 0, 2,000 and 7,000 left respectively. At renewal, each starts with 8,000 and the unchanged roster costs $90.00 again.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Monthly USD prices and credit quantities by seat type. [Dust pricing](https://dust.tt/home/pricing).
+- Opening seat counts, renewal dates and mid-period adjustments. [Dust billing terms](https://docs.dust.tt/docs/user-documentation/admins/billing/subscriptions-and-payments).
+- Individual credit ownership and monthly resets. [Dust credit management](https://docs.dust.tt/docs/user-documentation/admins/usage-seats-and-credits/credit-management).
+
+Pricing checked on 2026-12-16.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

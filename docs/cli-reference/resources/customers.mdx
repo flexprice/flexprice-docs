@@ -9,7 +9,7 @@ description: "Every customers command in the Flexprice CLI, with flags, required
 Get customer by external ID
 
 ```sh
-flexprice customers by-external-id
+flexprice customers by-external-id <external_id>
 ```
 
 ## create
@@ -24,19 +24,24 @@ Create customer
 | `--address_line2` | string |  | address_line2 is the secondary address line with maximum 255 characters |
 | `--address_postal_code` | string |  | address_postal_code is the ZIP code or postal code with maximum 20 characters |
 | `--address_state` | string |  | address_state is the state, province, or region name with maximum 100 characters |
+| `--billing_currency` | string |  | billing_currency is the fiat currency invoices are issued in; empty means the charge currency is used as-is |
+| `--billing_entity_id` | string |  | billing_entity_id is the billing entity that bills this customer; defaults to the environment's default entity. Accepted only once billing entities are enabled, and never changes afterwards. |
 | `--contact` | string |  | contact is an optional contact number for the customer (e.g. phone) |
 | `--email` | string |  | email is the customer's email address and must be a valid email format if provided |
 | `--external_id` | string | yes | external_id is the unique identifier from your system to reference this customer (required) |
 | `--name` | string | yes | name is the full name or company name of the customer |
 | `--onboarding_workflow_name` | string |  | onboarding_workflow_name is given if a custom onboarding workflow is to be triggered for this customer |
 | `--skip_onboarding_workflow` | boolean |  | skip_onboarding_workflow when true, prevents the customer onboarding workflow from being triggered This is used internally when a customer is created via a workflow to prevent infinite loops Default: false |
+| `--tax_treatment` | string |  |  |
 | `--timezone` | string |  | timezone is the customer's IANA timezone name (e.g. "Asia/Kolkata", "America/New_York") Defaults to "UTC" if not provided |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
+- `contact_persons` (array)
 - `integration_entity_mapping` (array)
 - `metadata` (object)
+- `settings` (object)
 - `tax_rate_overrides` (array)
 </Note>
 
@@ -49,7 +54,7 @@ flexprice customers create --external_id=<value> --name=<value>
 Delete customer
 
 ```sh
-flexprice customers delete
+flexprice customers delete <id>
 ```
 
 ## entitlements
@@ -57,7 +62,7 @@ flexprice customers delete
 Get customer entitlements
 
 ```sh
-flexprice customers entitlements
+flexprice customers entitlements <id>
 ```
 
 ## entitlements-by-external-id
@@ -65,24 +70,25 @@ flexprice customers entitlements
 Get customer entitlements by external ID
 
 ```sh
-flexprice customers entitlements-by-external-id
+flexprice customers entitlements-by-external-id <external_id>
 ```
 
 ## list
 
 Query customers
 
-| Flag | Type | Required |
-|---|---|---|
-| `--email` | string |  |
-| `--end_time` | string |  |
-| `--expand` | string |  |
-| `--external_id` | string |  |
-| `--limit` | integer |  |
-| `--offset` | integer |  |
-| `--order` | string |  |
-| `--start_time` | string |  |
-| `--status` | string |  |
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--billing_entity_id` | string |  | billing_entity_id filters by the customer's billing entity |
+| `--email` | string |  |  |
+| `--end_time` | string |  |  |
+| `--expand` | string |  |  |
+| `--external_id` | string |  |  |
+| `--limit` | integer |  |  |
+| `--offset` | integer |  |  |
+| `--order` | string |  |  |
+| `--start_time` | string |  |  |
+| `--status` | string |  |  |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
@@ -98,12 +104,36 @@ These fields are nested and cannot be set with flags. Use `--edit` to fill in a 
 flexprice customers list
 ```
 
+## payment-integrations
+
+List customer payment integrations
+
+```sh
+flexprice customers payment-integrations <id>
+```
+
+## payment-methods
+
+List customer payment methods
+
+```sh
+flexprice customers payment-methods <id>
+```
+
+## portal-session
+
+Create customer portal session
+
+```sh
+flexprice customers portal-session <external_id>
+```
+
 ## retrieve
 
 Get customer
 
 ```sh
-flexprice customers retrieve
+flexprice customers retrieve <id>
 ```
 
 ## subscriptions
@@ -111,7 +141,7 @@ flexprice customers retrieve
 Get subscriptions for customer by external ID
 
 ```sh
-flexprice customers subscriptions
+flexprice customers subscriptions <external_id>
 ```
 
 ## upcoming-grants
@@ -119,7 +149,7 @@ flexprice customers subscriptions
 Get upcoming credit grant applications
 
 ```sh
-flexprice customers upcoming-grants
+flexprice customers upcoming-grants <id>
 ```
 
 ## update
@@ -134,28 +164,44 @@ Update customer
 | `--address_line2` | string |  | address_line2 is the updated secondary address line with maximum 255 characters |
 | `--address_postal_code` | string |  | address_postal_code is the updated postal code with maximum 20 characters |
 | `--address_state` | string |  | address_state is the updated state, province, or region name with maximum 100 characters |
+| `--billing_currency` | string |  | billing_currency updates the invoicing currency; send "" to clear it back to the charge currency |
+| `--billing_entity_id` | string |  | billing_entity_id cannot be changed; sending it is rejected |
 | `--contact` | string |  | contact is the updated contact number for the customer (e.g. phone) |
 | `--email` | string |  | email is the updated email address and must be a valid email format if provided |
+| `--external_customer_id` | string |  | External ID of the customer to update, as an alternative to `--id`. |
 | `--external_id` | string |  | external_id is the updated external identifier for the customer |
+| `--id` | string |  | ID of the customer to update. Pass this or `--external_customer_id`. |
 | `--name` | string |  | name is the updated name or company name for the customer |
+| `--tax_treatment` | string |  |  |
 | `--timezone` | string |  | timezone is the updated IANA timezone name for the customer (e.g. "Asia/Kolkata", "America/New_York") |
 
 <Note>
 These fields are nested and cannot be set with flags. Use `--edit` to fill in a pre-built request body, or `--data @file.json`.
 
+- `contact_persons` (array)
 - `integration_entity_mapping` (array)
 - `metadata` (object)
+- `settings` (object)
 </Note>
 
 ```sh
-flexprice customers update
+flexprice customers update --id=<value>
 ```
 
 ## usage
 
 Get customer usage summary
 
+| Flag | Type | Required | Description |
+|---|---|---|---|
+| `--customer_id` | string |  | Customer ID. Pass this or `--customer_lookup_key`. |
+| `--customer_lookup_key` | string |  | External ID of the customer, as an alternative to `--customer_id`. |
+| `--feature_ids` | array |  |  |
+| `--feature_lookup_keys` | array |  |  |
+| `--refresh_grants` | boolean |  | RefreshGrants evaluates entitlement grants before returning their usage, so the read is slower. |
+| `--subscription_ids` | array |  |  |
+
 ```sh
-flexprice customers usage
+flexprice customers usage --customer_id=<value>
 ```
 
