@@ -57,12 +57,12 @@ The **Usage Syncs** page in the Flexprice dashboard lists every usage record, th
 
 Flexprice is not notified when a buyer cancels or unsubscribes on the marketplace. Subscribe to your product's marketplace notifications in your own application, detect the cancellation there, and cancel the buyer's Flexprice subscription. Each provider's usage reporting page describes the notification source to use.
 
-Cancelling the Flexprice subscription triggers a **final usage flush** immediately, rather than on the regular reporting schedule:
+When a linked subscription becomes canceled, Flexprice starts a **final usage flush** instead of waiting for the next scheduled report:
 
-1. Any usage still unreported for that buyer is reported.
-2. Usage for the final window, from the last reported point up to the cancellation time, is computed and reported.
+1. Flexprice attempts to report outstanding usage records.
+2. It computes any remaining usage from the end of the latest computed period up to, but not including, the cancellation time. If no period exists, it starts at the first mapping's creation. Backdating into an already computed period doesn't create another overlapping period.
 
-Nothing after the cancellation time is reported for that subscription. If any report fails, the regular reporting schedule keeps retrying the outstanding records.
+Regular usage snapshots stop for the canceled subscription. Its mappings stay active so the reporting schedule can retry outstanding records.
 
 ### Cancel with the correct timestamp
 
@@ -79,6 +79,10 @@ Cancel with `cancellation_type: "immediate"` and set `cancel_at` to the timestam
 <Warning>
   Flexprice always reports the final window against `cancel_at`. If you omit it, or set it to the time you process the cancellation rather than the time the marketplace recorded, the final report can fall outside the window the marketplace still accepts. Always pass the marketplace's own cancellation timestamp.
 </Warning>
+
+<Note>
+  An `immediate` cancellation starts final reporting right away. With `end_of_period` or `scheduled_date`, reporting continues as usual until the cancellation takes effect. Scheduling it doesn't trigger the final report.
+</Note>
 
 ## Next steps
 

@@ -1,0 +1,58 @@
+---
+title: "Bank Statement Reconciliation"
+description: "Import bank credits through the API and apply a transfer to one or more invoices for the same customer"
+---
+
+When a customer pays by bank transfer, import the statement and review the credit before recording a payment. Importing a statement doesn't change any invoice balance. Confirming a match records money you already received, without charging the customer again.
+
+## Preview and import a statement
+
+Use an API key with payment read and write access. Set `FLEXPRICE_BASE_URL` to your regional API URL including `/v1`, and `FLEXPRICE_API_KEY` to the key for the target environment.
+
+Send a CSV or XLSX file up to 10 MiB as multipart form data. The statement needs a date, a narration and either a credit column or a signed amount. For example, to read `04/05/2026` as May 4 and supply USD when the statement doesn't specify a currency:
+
+```bash
+curl "$FLEXPRICE_BASE_URL/transactions/imports/preview" \
+  -H "x-api-key: $FLEXPRICE_API_KEY" \
+  -F "file=@statement.csv" \
+  -F "date_order=day_first" \
+  -F "currency=USD"
+```
+
+Check the account, dates, amounts and `mapping` in the preview. To correct a column, repeat the preview with a `mapping` field such as `{"narration":"Description","credit":"Deposit"}`. Use your file's exact headers. Other columns keep their detected mappings. Use `month_first` for month/day dates.
+
+Review the row counts before committing. Only `new` credits become pending transactions. Flexprice skips `already_imported` rows, ignores debits (`debit_ignored`) and marks rows it can't read as `unparseable`.
+
+The preview saves nothing. To import, resend the same file and form fields to `POST /v1/transactions/imports/commit`. Keep the returned `file_sha256` to track the import.
+
+## Review the credits
+
+Flexprice looks for customer and invoice matches in the background. Suggestions don't apply payments. Check the customer carefully: confirming a credit can save the payer name as an alias for future matches.
+
+* Check progress with `GET /v1/transactions/imports/{file_sha256}/progress`. To find a previous file, use `GET /v1/transactions/imports`.
+* List pending credits with `GET /v1/transactions?view=needs_review&file_sha256={file_sha256}`. Add `&expand=summary` for counts and totals by currency.
+* Use `GET /v1/transactions/{id}` to compare the payer, narration and amount with the suggested matches. Use the transaction ID, not the file hash.
+
+For a credit that isn't a customer payment, send `POST /v1/transactions/{id}/ignore` with a body such as `{"reason":"Interest payment"}`. To return an ignored line to review, send a reason to `POST /v1/transactions/{id}/reopen`.
+
+## Confirm the split
+
+Choose one customer and up to 100 distinct finalized invoices in the credit's currency. Each amount must be positive, use the currency's precision and fit within the invoice's outstanding balance. The total can't exceed the credit.
+
+<Warning>
+  Confirmation is final. You can't reopen a confirmed line or allocate its remainder in another confirmation. Check the full split before submitting it.
+</Warning>
+
+For a $150 credit, send this body to `POST /v1/transactions/{id}/confirm` to apply $100 and $40 to two invoices and leave $10 on the transaction as `split.unapplied_amount`. Replace the IDs with your own.
+
+```json
+{
+  "customer_id": "cust_example",
+  "lines": [
+    { "invoice_id": "inv_first", "amount": "100.00" },
+    { "invoice_id": "inv_second", "amount": "40.00" }
+  ]
+}
+```
+
+Flexprice records a successful offline payment for each invoice or applies none of the split. If the response is lost, retry with the same customer, invoices and amounts. The API returns the confirmed line without recording more payments. A different split on a confirmed line returns `409 Conflict`.
