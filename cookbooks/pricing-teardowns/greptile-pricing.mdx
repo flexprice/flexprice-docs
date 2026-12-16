@@ -1,0 +1,89 @@
+---
+title: "Can Flexprice Handle Greptile's Pricing?"
+sidebarTitle: "Greptile Pricing"
+description: "Model Greptile's Pro prepaid reviews in Flexprice"
+---
+
+Greptile Pro teams buy credits for the organization. A completed Base review spends one credit, while an Apex review spends ten. The mix of reviews determines how long a purchase lasts.
+
+<Frame caption="Greptile plan comparison from the official site, 2026-12-16. This guide models only Pro prepaid reviews.">
+  <img src="/images/pricing-teardowns/greptile/greptile-plan-comparison-2026-12-16.png" alt="Greptile Starter, Pro and Enterprise plans with the $1 Pro credit price and no seat fee" />
+</Frame>
+
+<Frame caption="Greptile review credit rates from the official site, 2026-12-16. This guide models only Pro prepaid reviews.">
+  <img src="/images/pricing-teardowns/greptile/greptile-review-rates-2026-12-16.png" alt="Greptile pricing FAQ listing Base, Plus, Apex and TREX credit costs" />
+</Frame>
+
+[View the official pricing page](https://www.greptile.com/pricing).
+
+This example covers one Pro organization buying USD credits after its trial and spending them on completed reviews.
+
+The worked bill excludes Starter, trials, startup discounts, automatic recharge, TREX runs, enterprise contracts, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Usage-based |
+| Industry | AI code review |
+| Buyer | Software teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Prepaid organization balance; Per-review debits |
+
+## What Greptile charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro purchase | $1 per credit, shared across the organization with no seat charge | Use one prepaid USD wallet |
+| Completed reviews | Base costs 1 credit, Plus costs 3 and Apex costs 10 | Debit according to the tier that ran |
+| Incomplete reviews | Only completed reviews spend credits | Skip unfinished attempts |
+
+## Design takeaways
+
+1. **Rate the completed run.** Auto can choose a review tier. Save the tier that actually ran with the completion record so the debit can be audited later. [Published terms](https://www.greptile.com/docs/account/billing-seats).
+2. **Check funds across repositories.** Teams share a balance. Two repositories can each see enough credit for a review while their combined cost exceeds it. Reserve against one organization balance before dispatch. [Published terms](https://www.greptile.com/docs/account/billing-seats).
+
+## How Greptile's pricing maps to Flexprice
+
+| Greptile concept | Flexprice configuration |
+| --- | --- |
+| Pro credit | Prepaid wallet with one credit per USD |
+| Purchase | Purchased wallet top-up |
+| Review | One debit per completed review at the actual tier cost |
+
+Use a single customer for the organization. This walkthrough uses a manual wallet transaction for each completed review. For concurrent work, serialize reservations in your application and release them on failure. Reconcile each completion ID against its debit before retrying. Flexprice allows [manual debits](/docs/wallet/manual-debit) to take a wallet below zero.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_greptile_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "1",
+  "topup_conversion_rate": "1"
+}
+```
+
+1. Open the test customer’s **Wallet** tab and select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up), select **Purchased**, enter 50 credits and enable **Invoice the customer**. Confirm once. Check the invoice for the purchase amount and simulate payment in the test environment. Verify the available balance is 50 before proceeding.
+3. For each completed review, choose **Debit wallet**, enter the tier cost in credits and put the review ID in the note. Check the transaction history before repeating any entry.
+
+## Worked bill
+
+An illustrative purchase of 50 credits at $1.00 each costs **$50.00**. Four Base, two Plus and one Apex review spend (4 × 1) + (2 × 3) + (1 × 10) = 20 credits. The organization has 50 − 20 = 30 credits left. An incomplete review consumes zero. The $20.00 of usage value came from the original purchase.
+
+## Pricing sources
+
+- Pro credit price and review tiers. [Greptile pricing](https://www.greptile.com/pricing).
+- Prepayment, completion rules and credit consumption. [Greptile billing terms](https://www.greptile.com/docs/account/billing-seats).
+
+Pricing checked on 2026-12-16.
+
+## Related guide
+
+[Credit-based pricing](/cookbooks/billing-recipes/credit-based-pricing)

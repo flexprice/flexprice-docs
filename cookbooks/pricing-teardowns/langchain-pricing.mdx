@@ -1,0 +1,192 @@
+---
+title: "Can Flexprice Handle LangChain's Pricing?"
+sidebarTitle: "LangChain Pricing"
+description: "Model LangChain's LangSmith Plus seat fees in Flexprice"
+---
+
+LangChain charges LangSmith Plus teams for each seat and includes one block of base traces across the organization. Adding a teammate increases the seat bill while the included trace count stays at 10,000.
+
+<Frame caption="LangChain plan comparison from the official site, 2026-12-16. This guide models only LangSmith Plus seat fees.">
+  <img src="/images/pricing-teardowns/langchain/langchain-plan-comparison-2026-12-16.png" alt="LangSmith Developer, Plus and Enterprise cards showing the $39 Plus seat rate and new-user promotion" />
+</Frame>
+
+[View the official pricing page](https://www.langchain.com/pricing).
+
+This example covers one existing LangSmith Plus team with four paid seats at standard USD rates for a full calendar month.
+
+The worked bill excludes the new-user promotion shown above, seat changes, extended retention, excess traces, deployments, other services, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Subscription |
+| Industry | AI observability |
+| Buyer | Agent development teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly seat fees; Organization-wide trace allowance |
+
+## What LangChain charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Plus seats | $39 per seat each month on the first. Mid-month additions are prorated. | Set the calendar-month quantity to four |
+| Base traces | 10,000 included per team organization each month across workspaces | Count once at organization level |
+| Excess traces | LangChain bills trace usage monthly in arrears | Keep any excess charge separate from the advance seat fee |
+
+## Design takeaways
+
+1. **Aggregate before applying the limit.** Workspaces can consume the same organization allowance. Giving every workspace 10,000 free traces would delay the first billable trace. [Published terms](https://docs.langchain.com/langsmith/billing).
+2. **Reconcile by service period.** On the first of a month, seat charges cover the new month. Trace charges describe usage already recorded, so label the two periods separately. [Published terms](https://www.langchain.com/pricing).
+
+## How LangChain's pricing maps to Flexprice
+
+| LangChain concept | Flexprice configuration |
+| --- | --- |
+| Organization base traces | Monthly SUM of `base_traces` with a 10,000-unit quantity grant |
+| LangSmith Plus seat fees | Fixed monthly price of $39.00 USD in advance |
+| Paid seats | Calendar billing with quantity four on the subscription line item |
+
+Use the team organization as the customer. Set four seats with a [line-item override](/docs/subscriptions/plan-price-overrides). The `base_traces` summary below combines all workspaces for this customer. The grant tracks included volume only. A production overage would require a separate usage price billed in arrears.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "LangChain LangSmith Plus seat fees example",
+  "lookup_key": "langchain_pricing_example",
+  "description": "one existing LangSmith Plus team with four paid seats at standard USD rates for a full calendar month"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Organization base traces**
+
+```json
+{
+  "name": "Organization base traces",
+  "lookup_key": "langchain_base_summary_base_traces",
+  "type": "metered",
+  "meter": {
+    "name": "Organization base traces",
+    "event_name": "langchain_base_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "base_traces"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Organization base traces**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_langchain_example",
+  "feature_id": "feat_langchain_base_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "10000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**LangSmith Plus seat fees**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_langchain_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "LangSmith Plus seat fees",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "39.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription. Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_langchain_example",
+  "plan_id": "plan_langchain_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_langchain_base_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "override_line_items": [
+    {
+      "price_id": "price_langchain_base_example",
+      "quantity": "4"
+    }
+  ]
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Organization base traces**
+
+```json
+{
+  "event_name": "langchain_base_summary",
+  "event_id": "evt_langchain_base_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_langchain_example",
+  "properties": {
+    "base_traces": "9000"
+  }
+}
+```
+
+## Worked bill
+
+Four seats cost 4 × $39.00 = **$156.00** on January 1. Two workspaces send 6,000 and 3,000 base traces in January. Submit one summary for 9,000 traces. That leaves 1,000 included traces and $0.00 of excess usage for January.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Plus list price, new-user offer, seat timing and trace billing in arrears. [LangChain pricing](https://www.langchain.com/pricing).
+- Team trace allowance across workspaces. [LangChain billing terms](https://docs.langchain.com/langsmith/billing).
+
+Pricing checked on 2026-12-16.
+
+## Related guide
+
+[Hybrid pricing](/cookbooks/billing-recipes/hybrid-pricing)
