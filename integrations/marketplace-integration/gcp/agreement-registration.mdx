@@ -14,7 +14,7 @@ Registration links three Flexprice entities to their GCP counterparts:
 |------------------|----------|----------------|
 | **Customer** | The buyer's GCP account | `account_id` |
 | **Subscription** | The buyer's entitlement | `usage_reporting_id` |
-| **Plan** | Your GCP product | `service_name` + `metric_name` |
+| **Plan** | Your GCP product | `service_name` + `metric_name` + `metric_value_type` |
 
 Flexprice does not call the GCP Procurement API itself. You retrieve the entitlement's identifiers yourself and pass them to Flexprice. Register the entitlement once per buyer, at the point they subscribe. After that, usage reporting runs on its own.
 
@@ -37,7 +37,7 @@ When a buyer subscribes on GCP Marketplace, GCP creates an entitlement for them 
 
 ## Step 2: Get the Values Flexprice Needs
 
-Registering an agreement needs four values. Two are per-buyer, from the entitlement your backend retrieved in [Step 1](#step-1-handle-the-entitlement-creation). Two are per-product, fixed for every buyer and already known from setting up your listing.
+Registering an agreement needs five values. Two are per-buyer, from the entitlement your backend retrieved in [Step 1](#step-1-handle-the-entitlement-creation). Three are per-product, fixed for every buyer and already known from setting up your listing.
 
 | Field | What it is | Where it comes from |
 |-------|------------|----------------------|
@@ -45,6 +45,7 @@ Registering an agreement needs four values. Two are per-buyer, from the entitlem
 | Account identifier | An identifier for the buyer's GCP account | The entitlement, per buyer |
 | Service name | Your product's Service Control managed service name | Your own product setup, same for every buyer on this product, see [Create Your GCP Marketplace Listing](/integrations/marketplace-integration/gcp/connection-setup#step-1-create-your-gcp-marketplace-listing) |
 | Metric name | The fully qualified `<service_name>/<metric>` identifier for your usage metric | Your own product setup, same for every buyer on this product, see [Create Your GCP Marketplace Listing](/integrations/marketplace-integration/gcp/connection-setup#step-1-create-your-gcp-marketplace-listing) |
+| Metric value type | The value type of your usage metric, `INT64` or `DOUBLE` | Your own product setup, same for every buyer on this product, see [Create Your GCP Marketplace Listing](/integrations/marketplace-integration/gcp/connection-setup#step-1-create-your-gcp-marketplace-listing) |
 
 <Note>
   GCP's own docs give this example format: service name `example-messaging-service.gcpmarketplace.example.com`, metric name `example-messaging-service/UsageInGiB`. Your actual values are account-specific, GCP does not publish a fixed value, view yours in Producer Portal's **Technical integration** section, see [Configure usage reporting to Google](https://docs.cloud.google.com/marketplace/docs/partners/integrated-saas/configure-usage-reports).
@@ -100,7 +101,8 @@ X-Environment-ID: your_environment_id
     "service_name": "your-service.endpoints.your-project.cloud.goog",
     "usage_reporting_id": "consumer-identifier-from-entitlement",
     "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee",
-    "account_id": "buyer-account-identifier"
+    "metric_value_type": "DOUBLE"
+    "account_id": "buyer-account-identifier",
   }
 }
 ```
@@ -115,10 +117,15 @@ X-Environment-ID: your_environment_id
 | `gcp.usage_reporting_id` | The consumer ID from Step 2, identifying this buyer's entitlement | ✅ |
 | `gcp.metric_name` | The fully qualified metric name, `<service_name>/<metric>`, for example `your-service.endpoints.your-project.cloud.goog/usage_fee` | ✅ |
 | `gcp.account_id` | The buyer's GCP account identifier from Step 2 | ✅ |
+| `gcp.metric_value_type` | The value type of your usage metric, `INT64` or `DOUBLE`. Defaults to `INT64` | ❌ |
 
 <Note>
   `gcp.metric_name` is sent to GCP exactly as you provide it, with no prefix added by Flexprice. Pass the fully qualified `<service_name>/<metric>` form, not the bare metric name.
 </Note>
+
+<Warning>
+  `gcp.metric_value_type` must match the value type of the metric on your GCP product. To fix a plan registered with the wrong value type, see [Updating Agreement Details](#updating-agreement-details).
+</Warning>
 
 ### Response
 
@@ -153,10 +160,10 @@ Registration rejects the request if any of these do not hold:
 
 The plan mapping stores your product-level GCP configuration, so it is created once and reused. Registering a second buyer on the same plan reuses the existing plan mapping rather than creating another one.
 
-This means `service_name` and `metric_name` are set by the **first** agreement registered against a plan. Later registrations for that plan do not change them. To change them, see [Updating Agreement Details](#updating-agreement-details).
+This means `service_name`, `metric_name`, and `metric_value_type` are set by the **first** agreement registered against a plan. Later registrations for that plan do not change them. To change them, see [Updating Agreement Details](#updating-agreement-details).
 
 <Check>
-  Register every buyer for the same GCP product against the same Flexprice plan, with the same `service_name` and `metric_name`.
+  Register every buyer for the same GCP product against the same Flexprice plan, with the same `service_name`, `metric_name`, and `metric_value_type`.
 </Check>
 
 ## Updating Agreement Details
@@ -167,7 +174,9 @@ To change any GCP value stored at registration, or to link a new plan to your GC
 |---------------|-------------|----------------------|------------|
 | `customer` | Flexprice customer ID | `account_id` | |
 | `subscription` | Flexprice subscription ID | `usage_reporting_id` | |
-| `plan` | Flexprice plan ID | `service_name` | `metric_name` |
+| `plan` | Flexprice plan ID | `service_name` | `metric_name`, `metric_value_type` |
+
+For example, to switch a plan's metric value type to `DOUBLE`:
 
 ```json
 {
@@ -176,7 +185,8 @@ To change any GCP value stored at registration, or to link a new plan to your GC
   "provider_type": "gcp_marketplace",
   "provider_entity_id": "your-service.endpoints.your-project.cloud.goog",
   "metadata": {
-    "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee"
+    "metric_name": "your-service.endpoints.your-project.cloud.goog/usage_fee",
+    "metric_value_type": "DOUBLE"
   }
 }
 ```
