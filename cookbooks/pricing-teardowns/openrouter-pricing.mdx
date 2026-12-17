@@ -1,0 +1,91 @@
+---
+title: "Can Flexprice Handle OpenRouter's Pricing?"
+sidebarTitle: "OpenRouter Pricing"
+description: "Model OpenRouter's Standard card credit purchase in Flexprice"
+---
+
+A $10 card purchase on OpenRouter adds $10 of spendable credits and costs $10.80 before tax. The minimum purchase fee explains the difference.
+
+<Frame caption="OpenRouter plan comparison from the official site, 2026-12-17. This guide models only Standard card credit purchase.">
+  <img src="/images/pricing-teardowns/openrouter/openrouter-plans-2026-12-17.png" alt="OpenRouter Free, Standard, Business and Enterprise comparison with platform fees" />
+</Frame>
+
+<Frame caption="OpenRouter credit purchase terms from the official site, 2026-12-17. This guide models only Standard card credit purchase.">
+  <img src="/images/pricing-teardowns/openrouter/openrouter-fees-2026-12-17.png" alt="OpenRouter Standard card fee, minimum and ten-dollar purchase example" />
+</Frame>
+
+[View the official pricing page](https://openrouter.ai/pricing). [Check the card minimum](https://openrouter.ai/docs/faq).
+
+This example covers a single prepaid Standard card purchase without invoicing, before any inference.
+
+The worked bill excludes crypto payments, automatic recharge, promotional balances, model-specific usage, customer-supplied provider keys, other plans and tax.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Transaction fee |
+| Industry | AI inference infrastructure |
+| Buyer | Developers buying model access |
+| Sales motion | Self-serve |
+| Billing mechanics | Prepaid credits; Percentage fee with minimum |
+
+## What OpenRouter charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard card payment | 5.5% of the purchase with a minimum fee of $0.80 | Calculate the greater amount for each purchase |
+| Credit balance | OpenRouter adds the fee to the payment and credits the full principal | Fund the wallet with principal only |
+| Usage | OpenRouter deducts request costs at provider rates | Keep purchase fees out of subsequent debits |
+| Expiry | OpenRouter reserves the right to expire unused credits 365 days after purchase | Keep purchase dates with each funding record |
+
+## Design takeaways
+
+1. **Show the effective fee before checkout.** At $10 the minimum makes the fee 8%. At $100 the buyer pays 5.5%. Showing both dollars and the percentage helps buyers choose a reload size. [Published terms](https://openrouter.ai/docs/faq).
+2. **Keep a purchase history.** The terms allow expiry based on purchase age. A single account creation date cannot tell support which credits might expire first. [Published terms](https://openrouter.ai/terms).
+
+## How OpenRouter's pricing maps to Flexprice
+
+| OpenRouter concept | Flexprice configuration |
+| --- | --- |
+| Standard credits | Prepaid USD wallet at one credit per dollar |
+| Card fee | External checkout calculation |
+| Settled purchase | One purchased top-up per payment ID |
+
+Calculate and collect the principal plus fee at checkout outside Flexprice. Use the wallet to mirror only the spendable principal. The following test simulates a successful external payment and leaves expiry decisions outside the wallet.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_openrouter_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "1",
+  "topup_conversion_rate": "1"
+}
+```
+
+1. Open the test customer’s **Wallet** tab and select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up), select **Purchased**, enter 10 credits and leave **Invoice the customer** off because the payment happened externally. Record the simulated payment ID in the transaction note. Confirm once.
+3. Verify that the available balance is 10. Check the transaction history before retrying. For automated imports, enforce uniqueness on the payment ID in your application.
+
+## Worked bill
+
+For a $10 purchase, 5.5% × $10 = $0.55. The $0.80 minimum applies, so checkout collects **$10.80**. The wallet receives **$10.00**. For comparison, a separate $100 purchase would cost $105.50 and fund $100 of usage.
+
+## Pricing sources
+
+- Plan comparison and platform fees. [OpenRouter pricing](https://openrouter.ai/pricing).
+- Credit expiration and recharge options. [OpenRouter terms of service](https://openrouter.ai/terms).
+- Standard card minimum and purchase example. [OpenRouter fee FAQ](https://openrouter.ai/docs/faq).
+
+Pricing checked on 2026-12-17.
+
+## Related guide
+
+[Greptile pricing](/cookbooks/pricing-teardowns/greptile-pricing)

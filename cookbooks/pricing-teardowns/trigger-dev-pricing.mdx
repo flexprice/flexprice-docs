@@ -1,0 +1,193 @@
+---
+title: "Can Flexprice Handle Trigger.dev's Pricing?"
+sidebarTitle: "Trigger.dev Pricing"
+description: "Model Trigger.dev's Hobby plan with Small 1x runs in Flexprice"
+---
+
+Trigger.dev charges once when a production run starts and separately for its execution time. Both draw on the same monthly credit allowance.
+
+<Frame caption="Trigger.dev monthly plans from the official site, 2026-12-17. This guide models only Hobby plan with Small 1x runs.">
+  <img src="/images/pricing-teardowns/trigger-dev/trigger-dev-plans-2026-12-17.png" alt="Trigger.dev Free, Hobby, Pro and Enterprise cards with monthly fees and limits" />
+</Frame>
+
+<Frame caption="Trigger.dev compute and invocation rates from the official site, 2026-12-17. This guide models only Hobby plan with Small 1x runs.">
+  <img src="/images/pricing-teardowns/trigger-dev/trigger-dev-rates-2026-12-17.png" alt="Trigger.dev per-second machine rates and the separate per-run invocation charge" />
+</Frame>
+
+[View the official pricing page](https://trigger.dev/pricing).
+
+This example covers a Hobby month with uninterrupted ten-second production runs on managed Small 1x workers within the included credits.
+
+The worked bill excludes development runs, waits, retries, other machines, paid overage, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid |
+| Industry | Background task infrastructure |
+| Buyer | Developers scheduling production tasks |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly subscription; Compute and invocation credits |
+
+## What Trigger.dev charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Hobby | $10 per month includes $10 of usage credits and 50 concurrent runs | Track spend and concurrency separately |
+| Small 1x | 0.5 vCPU and 0.5 GB RAM cost $0.0000338 per executing second | Count only executing time |
+| Run starts | $0.000025 per invocation on managed workers. DEV runs are free | Count billable starts once |
+| Exhaustion | Paid tasks continue with additional usage charges | Handle excess separately from included spend |
+
+## Design takeaways
+
+1. **Estimate fan-out costs.** Splitting one ten-second job into ten one-second runs preserves compute time but adds nine invocation charges. Include starts in a workflow cost preview. [Published terms](https://trigger.dev/pricing).
+2. **Keep two clocks.** Trigger.dev can checkpoint a waiting parent while a subtask runs. Showing elapsed and executing time side by side helps users reconcile long tasks with short compute bills. [Published terms](https://trigger.dev/pricing).
+
+## How Trigger.dev's pricing maps to Flexprice
+
+| Trigger.dev concept | Flexprice configuration |
+| --- | --- |
+| Hobby usage in millionths of a dollar | Monthly SUM of `micro_usd` with a 10,000,000-unit quantity grant |
+| Hobby monthly subscription | Fixed monthly price of $10.00 USD in advance |
+
+Use a fixed monthly payment and one usage counter in millionths of a dollar. Compute exact charges upstream across runs before converting the aggregate. This example chooses advance invoicing in Flexprice and starts with exactly one month of credits. The pricing page specifies the monthly amount but does not establish the collection instant or how unused balances carry forward. Limit this test to one period.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Trigger.dev Hobby plan with Small 1x runs example",
+  "lookup_key": "trigger-dev_pricing_example",
+  "description": "a Hobby month with uninterrupted ten-second production runs on managed Small 1x workers within the included credits"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Hobby usage in millionths of a dollar**
+
+```json
+{
+  "name": "Hobby usage in millionths of a dollar",
+  "lookup_key": "trigger-dev_cost_summary_micro_usd",
+  "type": "metered",
+  "meter": {
+    "name": "Hobby usage in millionths of a dollar",
+    "event_name": "trigger-dev_cost_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "micro_usd"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Hobby usage in millionths of a dollar**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_trigger-dev_example",
+  "feature_id": "feat_trigger-dev_cost_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "10000000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Hobby monthly subscription**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_trigger-dev_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Hobby monthly subscription",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "10",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_trigger-dev_example",
+  "plan_id": "plan_trigger-dev_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_trigger-dev_hobby_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Hobby usage in millionths of a dollar**
+
+```json
+{
+  "event_name": "trigger-dev_cost_summary",
+  "event_id": "evt_trigger-dev_cost_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_trigger-dev_example",
+  "properties": {
+    "micro_usd": "7260000"
+  }
+}
+```
+
+## Worked bill
+
+20,000 runs of ten seconds each use 200,000 seconds × $0.0000338 = $6.76. Starts add 20,000 × $0.000025 = $0.50. The total draw is $7.26, leaving 2,740,000 millionths ($2.74) available during the month. The invoice stays at **$10.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Hobby plan, execution rates, checkpoint rules and paid usage. [Trigger.dev pricing and billing FAQ](https://trigger.dev/pricing).
+
+Pricing checked on 2026-12-17.
+
+## Related guide
+
+[Make pricing](/cookbooks/pricing-teardowns/make-pricing)

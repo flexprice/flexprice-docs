@@ -1,0 +1,184 @@
+---
+title: "Can Flexprice Handle Modal's Pricing?"
+sidebarTitle: "Modal Pricing"
+description: "Model Modal's Starter Function compute in Flexprice"
+---
+
+Modal prices CPU and memory separately, then applies a dollar allowance across usage. A Starter workspace that runs both resources needs one shared credit calculation.
+
+<Frame caption="Modal workspace plans from the official site, 2026-12-17. This guide models only Starter Function compute.">
+  <img src="/images/pricing-teardowns/modal/modal-plans-2026-12-17.png" alt="Modal Starter, Team and Enterprise fees, monthly credits and included resources" />
+</Frame>
+
+<Frame caption="Modal resource prices from the official site, 2026-12-17. This guide models only Starter Function compute.">
+  <img src="/images/pricing-teardowns/modal/modal-resources-2026-12-17.png" alt="Modal per-second GPU, physical CPU and memory rates with container minimums" />
+</Frame>
+
+[View the official pricing page](https://modal.com/pricing).
+
+This example covers one Starter workspace using standard preemptible CPU Functions for a full monthly cycle with its entire $30 credit available.
+
+The worked bill excludes GPUs, Sandboxes, storage, egress, model APIs, additional grants, earlier threshold payments and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Credits |
+| Industry | Serverless computing |
+| Buyer | Developers deploying Functions |
+| Sales motion | Self-serve |
+| Billing mechanics | Physical core-seconds; GiB-seconds; Monthly credits |
+
+## What Modal charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter | $0 monthly platform fee plus compute, with $30 in monthly credits | Apply the allowance once per workspace |
+| CPU | $0.0000131 per physical core-second. One core equals two vCPUs | Use physical cores with a floor of 0.125 per container |
+| Memory | $0.00000222 per GiB-second | Use a floor of 128 MiB per container |
+| Collection | Modal charges monthly for usage less credits and prior incremental payments. First crossings of certain thresholds can trigger earlier charges | Reconcile prior payments at close |
+
+## Design takeaways
+
+1. **Show the reservation floor.** Modal bills the higher of requested and observed use for each resource. A chart that shows both explains why lowering utilization alone can leave cost unchanged. [Published terms](https://modal.com/pricing).
+2. **Track payments alongside cost.** An incremental charge settles part of the current cycle. Displaying that payment separately keeps the remaining amount due intelligible as total usage climbs. [Published terms](https://modal.com/docs/guide/billing).
+
+## How Modal's pricing maps to Flexprice
+
+| Modal concept | Flexprice configuration |
+| --- | --- |
+| Rated compute units | Monthly SUM of `cost_units`, with 30,000,000 included units, then $0.000001 per unit billed in arrears |
+
+Rate each interval in the application using the greater of actual use and the request, subject to each minimum. Sum both costs in exact decimals across the workspace. Report the gross amount in millionths of a dollar, so a core-second contributes 13.1 units and a GiB-second contributes 2.22. Preserve fractional quantities until aggregation. The first 30,000,000 units cost zero each month. This isolated cycle assumes no carried balance.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Modal Starter Function compute example",
+  "lookup_key": "modal_pricing_example",
+  "description": "one Starter workspace using standard preemptible CPU Functions for a full monthly cycle with its entire $30 credit available"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Rated compute units**
+
+```json
+{
+  "name": "Rated compute units",
+  "lookup_key": "modal_compute_summary_cost_units",
+  "type": "metered",
+  "meter": {
+    "name": "Rated compute units",
+    "event_name": "modal_compute_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "cost_units"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Rated compute units**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_modal_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Rated compute units",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_modal_compute_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 30000000,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.000001"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_modal_example",
+  "plan_id": "plan_modal_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_modal_compute_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Rated compute units**
+
+```json
+{
+  "event_name": "modal_compute_summary",
+  "event_id": "evt_modal_compute_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_modal_example",
+  "properties": {
+    "cost_units": "39520000"
+  }
+}
+```
+
+## Worked bill
+
+Across multiple containers, 2,000,000 core-seconds × $0.0000131 = $26.20 and 6,000,000 GiB-seconds × $0.00000222 = $13.32. Gross usage totals $39.52, or 39,520,000 units. After the $30 allowance, 9,520,000 units × $0.000001 leave **$9.52** due.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Starter credits, resource prices and minimum requests. [Modal pricing](https://modal.com/pricing).
+- Cycle-end and incremental charges. [Modal billing guide](https://modal.com/docs/guide/billing).
+
+Pricing checked on 2026-12-17.
+
+## Related guide
+
+[E2B pricing](/cookbooks/pricing-teardowns/e2b-pricing)
