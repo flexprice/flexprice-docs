@@ -160,6 +160,21 @@ An invoice response can include `linked_wallet_transactions`, an optional array 
 - `OVERPAID`: `amount_paid` exceeds `amount_due`.
 - `PARTIALLY_REFUNDED` and `REFUNDED`: after a refund credit note or a void.
 
+## Which charges recalculation includes
+
+When you recalculate a draft in place or replace a subscription invoice, Flexprice uses the original `billing_reason` to decide which charges belong on it.
+
+* **Period start:** Opening, update, resume, and trial-end invoices use the current period's advance charges. For example, recalculating a July opening invoice includes July's advance fee, not August's.
+* **Trial start:** A `SUBSCRIPTION_TRIAL_START` invoice stays a zero-dollar preview. Instalments wait until after the trial.
+* **Proration:** A `PRORATION` invoice includes charges billed in arrears for the shortened period, not the next period's advance fee.
+* **Period end:** A `SUBSCRIPTION_CYCLE` invoice can include both the current period's charges in arrears and the next period's advance fees.
+
+A replacement keeps the original billing reason. If the reason is missing or unrecognized, the replacement uses `SUBSCRIPTION_CYCLE`.
+
+<Warning>
+  Don't use **Void and recalculate** for a `SUBSCRIPTION_PAUSED` invoice. The dashboard voids the invoice before requesting a replacement, and paused periods can't generate a replacement. If you call `POST /v1/invoices/{id}/recalculate` directly, the background workflow rejects a paused period before it voids the invoice.
+</Warning>
+
 ## Correcting a finalized invoice
 
 A finalized invoice keeps its line items. Choose the fix by what went wrong:
