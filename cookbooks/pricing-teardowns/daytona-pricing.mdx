@@ -1,0 +1,227 @@
+---
+title: "Can Flexprice Handle Daytona's Pricing?"
+sidebarTitle: "Daytona Pricing"
+description: "Model Daytona's sandbox CPU and memory charges in Flexprice"
+---
+
+A sandbox can sit idle and still reserve two CPUs. Daytona charges for the resources it holds, so the point at which a sandbox finishes stopping changes the bill.
+
+<Frame caption="Daytona resource rates from the official site, 2026-12-17. This guide models only sandbox CPU and memory charges.">
+  <img src="/images/pricing-teardowns/daytona/daytona-resources-2026-12-17.png" alt="Daytona hourly compute, memory, storage and operating system prices with preemptible GPUs selected" />
+</Frame>
+
+[View the official pricing page](https://www.daytona.io/pricing).
+
+This example covers one month of reserved vCPU and memory for a standard Linux container sandbox after the organization has exhausted its credits.
+
+The worked bill excludes disk and snapshots, GPU time, OS surcharges, discounts and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Cloud infrastructure |
+| Buyer | Engineers running isolated workloads |
+| Sales motion | Hybrid |
+| Billing mechanics | Per-second reservations; Monthly arrears |
+
+## What Daytona charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Compute | $0.0504 per vCPU-hour, calculated per second | Count one second for each reserved vCPU |
+| Memory | $0.0162 per GiB-hour, calculated per second | Sum reserved GiB-seconds independently |
+| Lifecycle | Creating, starting and stopping incur both charges. Stopped containers retain disk charges only | Close compute intervals at the completed transition |
+| Funding | The pricing page advertises $200 in free compute. Eligible free credits apply before paid credits | Check the wallet before settling monthly usage in arrears |
+
+## Design takeaways
+
+1. **Record the final state change.** A stop request can leave resources reserved. Keeping both the request time and completion time lets support explain the last few seconds of charges. [Published terms](https://www.daytona.io/docs/en/billing/).
+2. **Show a cost per running hour.** Two vCPUs and four GiB cost $0.1656 per hour together. Displaying that subtotal beside the size selector helps users compare configurations before launch. [Published terms](https://www.daytona.io/pricing).
+
+## How Daytona's pricing maps to Flexprice
+
+| Daytona concept | Flexprice configuration |
+| --- | --- |
+| Reserved vCPU-seconds | Monthly SUM of `vcpu_seconds`, with $0.000014 per unit billed in arrears |
+| Reserved GiB-seconds | Monthly SUM of `gib_seconds`, with $0.0000045 per unit billed in arrears |
+
+Divide each hourly rate by 3,600. Split reservations at every resize, state change and month boundary before summing. This example assumes a zero wallet balance and the ordinary monthly cycle. Daytona can bill more frequently for payment risk.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Daytona sandbox CPU and memory charges example",
+  "lookup_key": "daytona_pricing_example",
+  "description": "one month of reserved vCPU and memory for a standard Linux container sandbox after the organization has exhausted its credits"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Reserved vCPU-seconds**
+
+```json
+{
+  "name": "Reserved vCPU-seconds",
+  "lookup_key": "daytona_cpu_summary_vcpu_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Reserved vCPU-seconds",
+    "event_name": "daytona_cpu_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "vcpu_seconds"
+    }
+  }
+}
+```
+
+**Reserved GiB-seconds**
+
+```json
+{
+  "name": "Reserved GiB-seconds",
+  "lookup_key": "daytona_ram_summary_gib_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Reserved GiB-seconds",
+    "event_name": "daytona_ram_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gib_seconds"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Reserved vCPU-seconds**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_daytona_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Reserved vCPU-seconds",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_daytona_cpu_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.000014"
+}
+```
+
+**Reserved GiB-seconds**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_daytona_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Reserved GiB-seconds",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_daytona_ram_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.0000045"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_daytona_example",
+  "plan_id": "plan_daytona_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_daytona_cpu_example",
+    "price_daytona_ram_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Reserved vCPU-seconds**
+
+```json
+{
+  "event_name": "daytona_cpu_summary",
+  "event_id": "evt_daytona_cpu_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_daytona_example",
+  "properties": {
+    "vcpu_seconds": "720000"
+  }
+}
+```
+
+**Reserved GiB-seconds**
+
+```json
+{
+  "event_name": "daytona_ram_summary",
+  "event_id": "evt_daytona_ram_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_daytona_example",
+  "properties": {
+    "gib_seconds": "1440000"
+  }
+}
+```
+
+## Worked bill
+
+A container reserves two vCPUs and four GiB for 100 billable hours including transitions. Each resource stays reserved for 360,000 seconds. CPU costs 720,000 × $0.000014 = $10.08. Memory costs 1,440,000 × $0.0000045 = $6.48. With no remaining credits, the compute subtotal is **$16.56**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Hourly rates, per-second calculation and trial offer. [Daytona pricing](https://www.daytona.io/pricing).
+- Monthly billing in arrears and exceptions. [Daytona service terms](https://www.daytona.io/terms-of-service).
+- Reservation states and wallet ordering. [Daytona billing guide](https://www.daytona.io/docs/en/billing/).
+
+Pricing checked on 2026-12-17.
+
+## Related guide
+
+[E2B pricing](/cookbooks/pricing-teardowns/e2b-pricing)
