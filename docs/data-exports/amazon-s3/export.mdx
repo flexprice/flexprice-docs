@@ -392,25 +392,20 @@ Manual Export allows you to trigger an immediate export without waiting for the 
 
 ### How to Trigger a Manual Export
 
-On the export details page, click **Run now**. Choose **The current interval** to use the default on-demand window, or **A custom window** to set a date range, then click **Run export**.
+On the export details page, click **Run now**. Choose **The previous period** for the last complete interval or **A custom window** to set a date range. Click **Run export**.
 
 <Frame>
-  ![Run export now dialog with The current interval and A custom window](/images/docs/data-exports/amazon-s3/force-run-modal.png)
+  ![Run export now dialog showing the older label The current interval for The previous period, alongside A custom window](/images/docs/data-exports/amazon-s3/force-run-modal.png)
 </Frame>
 
 #### Option 1: Automatic Time Range (Default)
 
-For an hourly or daily export without an explicit schedule, an on-demand run without dates uses the current interval:
+If you omit both dates, Flexprice exports the previous full period, even for older hourly and daily exports without an explicit schedule. For example, if a run starts at 10:30 UTC on October 16 with no explicit schedule:
 
-**Example - Hourly Task:**
+* An hourly export covers 09:00 to 10:00 UTC on October 16.
+* A daily export covers October 15, from midnight UTC up to but not including midnight on October 16.
 
-- Current time: 10:30 AM
-- Export window: 10:00 AM to 11:00 AM (current hour)
-
-**Example - Daily Task:**
-
-- Current date: October 16, 2025
-- Export window: October 16, 00:00 to October 17, 00:00 (current day)
+A `manual` task uses the previous UTC day. Customer exports take a snapshot and ignore the window.
 
 **API Request:**
 
@@ -424,13 +419,11 @@ POST /v1/tasks/scheduled/{task_id}/run
 {
   "workflow_id": "task_export_01HK8DBMBN87CY36DEFY62PEXBT",
   "message": "Force run triggered successfully",
-  "start_time": "2025-10-16T10:00:00Z",
-  "end_time": "2025-10-16T11:00:00Z",
   "mode": "force run"
 }
 ```
 
-For a task with an explicit schedule, the run uses the previous full period. For a `manual` task, it uses the previous UTC day. In both cases, the response omits `start_time` and `end_time` when you do not supply a window.
+The response includes `start_time` and `end_time` only when you supply a custom window.
 
 #### Option 2: Custom Time Range
 
