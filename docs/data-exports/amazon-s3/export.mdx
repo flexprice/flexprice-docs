@@ -39,7 +39,7 @@ inv_01K76TCFSQX6JY5C43WT2G1EE8,tenant_01K0F7AQCZR5THSG9MHEZE8VKR,env_01K0F7AQEQF
 
 ### Events
 
-The dashboard's **Events** export (`entity_type: "events"`) contains metered usage. To inspect the original event properties instead, [export raw events through the API](#export-raw-events).
+Choose **Metered usage** (`events`) for usage attributed to meters. Choose **Raw events** (`raw_events`) to inspect individual events and their original properties. See [Raw event columns and API settings](#export-raw-events).
 
 **Example Export (First Row):**
 
@@ -100,7 +100,9 @@ Acme Corporation,cust_ext_123abc,cust_01K4CGWJ4493R9V2Y5PZW7CNRZ,146.00,146.00,1
 Go to **Developers → Exports** and select **New export**. The list includes both console downloads and S3 exports.
 
 1. Choose **Data** and **Runs**. If you choose a report or a saved view, select the source in **Report** or **Saved view**. Report exports use UTC data windows. Choose a daily, weekly, or monthly schedule, or choose **Manual** to run it only on demand.
-2. In **Deliver to**, choose **Flexprice (download from console)** to keep the file in Flexprice without connecting S3, or choose **Your bucket** and select an S3 connection. See [Set up S3 export](#setting-up-s3-export) if you don't have a connection yet.
+2. Choose where to send the file. [Set up S3](#setting-up-s3-export) first if you want to use your own bucket.
+   * If you see **Destinations**, select up to 10 S3 connections and enter the **Bucket** and **Region** for each. Each run sends the same file to every destination. Leave the list empty to download the file from the console instead.
+   * If you see **Deliver to**, choose **Your bucket** and select one connection, or choose **Flexprice (download from console)**.
 3. If **Email people when a run finishes** is available, select teammates to notify. Select **Create export**. Open the export's **Runs** tab to download available files. Open a run to check its **Deliveries**.
 
 ### Export from the customer list
@@ -114,7 +116,7 @@ Choose **Once, now** and select **Export now**, or choose **On a schedule** and 
 
 ## Setting Up S3 Export
 
-In the dashboard, go to **Developers → Exports** and open **Amazon S3**. The page lists your S3 connections.
+Go to **Developers → Exports → Destinations** to see your S3 connections.
 
 <Frame>
   ![Amazon S3 page listing two S3 connections, each with View exports](/images/docs/data-exports/amazon-s3/s3-export-page.png)
@@ -223,7 +225,7 @@ Create an IAM policy with the following permissions:
 
 ### Step 2: Configure a Scheduled Task
 
-Once your S3 connection is established, create a scheduled task to automate exports. On the **Amazon S3** page, click **View exports** on the connection, then **Add task**.
+On the **Destinations** tab, click **View exports** on the connection, then **Add task**.
 
 <Frame>
   ![Add export task dialog with Invoices data, daily runs, a bucket, a region, and a key prefix](/images/docs/data-exports/amazon-s3/create-export-task.png)
@@ -233,17 +235,18 @@ Once your S3 connection is established, create a scheduled task to automate expo
 
 **1. Connection**
 
-- The task uses the connection you added it from (the one created in Step 1)
-- Each scheduled task can use different connections if needed
+* The connection you opened is selected by default. If you see **Destinations**, you can add other storage connections.
+* To change where an existing export sends its files, edit its **Destinations** list when available.
 
 **2. Data** (Required)
 
-Choose what data to export. The dashboard names these **Invoices**, **Events**, **Credit top-ups**, **Credit usage**, and **Usage analytics**:
+Choose the data to export. For event data, the dashboard labels `events` as **Metered usage** and `raw_events` as **Raw events**.
 
 | Entity Type       | Description                | Data Included                                         |
 | ----------------- | -------------------------- | ----------------------------------------------------- |
 | **invoice**       | Finalized invoices         | All invoice data, without line items, taxes, payments |
-| **events**        | Feature usage events       | Event data, usage metrics, customer activity          |
+| **events**        | Metered usage             | Event data, usage metrics, customer activity          |
+| **raw_events**    | Individual events         | Event IDs, timestamps, customer IDs, and original properties |
 | **credit_topups** | Credit wallet transactions | Completed credit top-ups with wallet balance details  |
 | **credit_usage**  | Customer credit balances   | Aggregated current and real-time credit balances across all wallets per customer |
 | **usage_analytics** | Usage and cost per customer | Event count, total usage, and total cost per customer and feature for each window |
@@ -283,8 +286,8 @@ Configure S3-specific settings for your exports:
 
 ##### Key Prefix (Optional)
 
-- Directory path prefix for organizing files in your bucket
-- The dashboard asks for one; it's optional only through the API
+Use a prefix to organize files in your bucket. It's optional in **Destinations** and required in the single-bucket form.
+
 - Example: `flexprice-exports/invoices/`
 - Example: `production/events/2024/`
 - Files will be stored as: `{key_prefix}/{filename}.csv`
@@ -834,7 +837,7 @@ x-api-key: {api_key}
 
 S3 Export provides a comprehensive solution for automated data exports to Amazon S3. Key takeaways:
 
-* **Event data**: Choose metered usage or raw events through the API
+* **Event data**: Choose metered usage or raw events in the dashboard or through the API
 - **Flexible Scheduling**: Hourly or daily automated exports
 - **Secure Storage**: Multiple encryption options for data at rest
 - **Manual Export Capability**: Trigger manual exports anytime
