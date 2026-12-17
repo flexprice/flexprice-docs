@@ -15,9 +15,32 @@ Plan price overrides let you customize pricing for a specific customer when crea
 If you need to change pricing for **all** subscribers, update the plan price instead and run a price sync. See [Subscription Line Item Overrides](/docs/subscriptions/subscription-line-item-overrides).
 
 
+## Add a markup to usage prices
+
+To charge one customer a percentage above the plan's usage rates, set `markup_percent` on `POST /subscriptions`. For example, a 25% markup raises a $0.04 per-call rate to $0.05. A fixed monthly fee stays the same.
+
+```json
+{
+  "customer_id": "cust_acme",
+  "plan_id": "plan_growth",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_cycle": "anniversary",
+  "markup_percent": "25"
+}
+```
+
+Use a percentage greater than 0 and no more than 1000, with up to two decimal places. Omit the field for no markup. You can't combine it with subscription phases.
+
+* For tiered usage, the markup increases both the unit rate and any flat fee in each tier. Tier boundaries stay the same.
+* A manual `override_line_items` entry takes precedence for that price, even if it changes only how Flexprice rounds usage.
+* When you [sync plan prices](/docs/subscriptions/subscription-line-item-overrides#what-sync-does), Flexprice applies the percentage to the new plan rate, not the previously marked-up rate.
+
+On a marked-up line item's price, `override_source` is `MARKUP` and `overridden_price_id` identifies the plan price version used. The customer portal's subscription list and detail responses show the resulting rates without these fields or `markup_percent`.
+
 ## How to Apply Overrides
 
-Pass an `override_line_items` array in the create subscription request. Each entry references a plan price by `price_id` and specifies what to change.
+For manual overrides, pass an `override_line_items` array in the create subscription request. Each entry references a plan price by `price_id` and specifies what to change.
 
 ```json
 POST /subscriptions
@@ -109,9 +132,7 @@ Plan Price (shared)
 
 ## Billing Behavior After Override
 
-- All invoicing for this subscription uses the subscription-scoped price
-- If the plan price is later updated, **this subscription's override is not affected**
-- If a [price sync](/docs/subscriptions/subscription-line-item-overrides) is run, **the overridden line item is not replaced** — sync only fills in missing line items
+Flexprice bills a manually overridden line item at its subscription-specific rate. Unlike a markup, a manual override stays in place when you update and sync the plan price.
 
 
 ## Examples

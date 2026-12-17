@@ -43,7 +43,7 @@ POST /v1/subscriptions/{id}/lineitems
 }
 ```
 
-If the price is usage-based, `quantity` is automatically set to `0` — usage is computed from metered events.
+For usage prices, Flexprice sets `quantity` to `0` and measures usage from events. If you add a plan usage price to a subscription with a [usage markup](/docs/subscriptions/plan-price-overrides#add-a-markup-to-usage-prices), Flexprice applies that percentage to the new line item.
 
 Adding a charge to a draft does not create a proration invoice. At activation, Flexprice uses the subscription's proration behavior and moves charges that inherited the draft's start to the activation start date. A later line-item or catalog price start still applies. For example, if a draft created December 5 is activated with a November 1 start, a charge that inherited December 5 moves to November 1. A charge explicitly scheduled for February 1 stays on February 1.
 
@@ -112,24 +112,24 @@ When you update a plan's prices, existing subscriptions are **not automatically 
 
 ### What Sync Does
 
-**Phase 1 — Terminate expired line items:**
-Finds line items for plan prices that have an `end_date` in the past. Sets `line_item.end_date = price.end_date`. Those charges stop billing.
+**Phase 1: End old usage charges**
+Sync ends the usage line item when its plan price ends. This includes a line item that bills a marked-up copy of that price.
 
-**Phase 2 — Create missing line items:**
-Finds plan prices that do not have a corresponding line item on each active subscription. Creates the missing line items with values from the plan price.
+**Phase 2: Create missing usage charges**
+For subscriptions with `markup_percent`, sync applies the percentage to the new plan price. Sync skips a price version that already has a marked-up copy.
 
 | Field set by sync | Value |
 |-------------------|-------|
-| `price_id` | Plan price ID |
-| `quantity` | `0` for usage prices; `1` for fixed |
+| `price_id` | ID of the marked-up copy if the subscription has a markup, otherwise the plan price ID |
+| `quantity` | `0` for usage prices |
 | `start_date` | `price.start_date` (from plan price) |
 | `end_date` | `price.end_date` (from plan price) |
 | `metadata["added_by"]` | `"plan_sync_api"` |
 
 **What sync does NOT do:**
-- Does not update line items that already exist
-- Does not overwrite line items with overridden (subscription-scoped) prices
-- Does not delete line items for plan prices that were removed (set `price.end_date` to stop billing for removed prices)
+* Does not change an existing line item's rate in place
+* Does not replace manual overrides
+* Does not delete line items for plan prices that were removed (set `price.end_date` to stop billing for removed prices)
 
 ### Recommended Sequence for Plan Pricing Changes
 
@@ -239,14 +239,14 @@ Sync uses the plan price's dates directly: `start_date = price.start_date`, `end
 | Add a new price to a plan and push to all subscribers | Add price to plan → run price sync |
 | Remove a charge from one subscription | `DELETE /subscriptions/{id}/line-items/{id}` |
 | Remove a price from a plan and stop billing everyone | Set `price.end_date` → run price sync |
-| A subscriber has an override — push global pricing update to them | Update their line item directly (sync won't touch overrides) |
+| Apply new plan pricing to a subscriber with a manual override | Update their line item directly |
 | Change the amount on one subscription's charge | Update line item with new amount |
 
 
 ## Edge Cases & Gotchas
 
-**Overrides survive sync.**
-Sync only creates items for missing `(subscription_id, price_id)` pairs. An overridden line item already exists (pointing to a subscription-scoped price), so sync never replaces it.
+**Manual overrides survive sync.**
+For example, if a plan rate increases from $0.04 to $0.08, a manual rate of $0.05 stays at $0.05. A 25% markup moves from $0.05 to $0.10 after sync.
 
 **Removing a plan price does not stop billing automatically.**
 Sync has no delete phase. To stop billing for a plan price, set `price.end_date`. The sync termination phase will then close the line items.
