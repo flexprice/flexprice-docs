@@ -33,6 +33,8 @@ In the import results, **Try again** retries failed matches. When there are no f
 
 ## Preview and import a statement
 
+Cash application must be enabled for the environment, even to read previous imports. With settings read access, check that `value.transactions.enabled` is true in [the feature settings](/docs/settings/settings#settings-api-examples). If it's false, ask a super admin to enable `transactions_config` for the environment.
+
 Use an API key with payment read and write access. Set `FLEXPRICE_BASE_URL` to your regional API URL including `/v1`, and `FLEXPRICE_API_KEY` to the key for the target environment.
 
 Send a CSV or XLSX file up to 10 MiB as multipart form data. The statement needs a date, a narration and either a credit column or a signed amount. For example, to read `04/05/2026` as May 4 and supply USD when the statement doesn't specify a currency:
@@ -45,7 +47,9 @@ curl "$FLEXPRICE_BASE_URL/transactions/imports/preview" \
   -F "currency=USD"
 ```
 
-Check the account, dates, amounts and `mapping` in the preview. To correct a column, repeat the preview with a `mapping` field such as `{"narration":"Description","credit":"Deposit"}`. Use your file's exact headers. Other columns keep their detected mappings. Use `month_first` for month/day dates.
+Check the account, dates, amounts and `mapping` in the preview. To correct a column, repeat the preview with a `mapping` field such as `{"narration":"Description","credit":"Deposit"}`. Use your file's exact headers. Use `month_first` for month/day dates.
+
+Mapping `amount` replaces detected credit and debit columns. Mapping `credit` or `debit` replaces a detected signed amount. An empty mapping value doesn't clear a detected column. A negative signed amount remains a debit even if a separate column labels it a credit.
 
 Review the row counts before committing. Only `new` credits become pending transactions. Flexprice skips `already_imported` rows, ignores debits (`debit_ignored`) and marks rows it can't read as `unparseable`.
 
@@ -54,6 +58,8 @@ The preview saves nothing. To import, resend the same file and form fields to `P
 ## Review the credits
 
 Flexprice looks for customer and invoice matches in the background. Suggestions don't apply payments. Check the customer carefully: confirming a credit can save the payer name as an alias for future matches.
+
+If matching fails or exceeds five minutes, remaining unclassified credits can have `classification: "suggestion_failed"`. They stay pending in `needs_review`. Choose the customer and invoices manually instead of importing the file again.
 
 * Check progress with `GET /v1/transactions/imports/{file_sha256}/progress`. To find a previous file, use `GET /v1/transactions/imports`.
 * List pending credits with `GET /v1/transactions?view=needs_review&file_sha256={file_sha256}`. Add `&expand=summary` for counts and totals by currency.

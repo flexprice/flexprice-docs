@@ -24,7 +24,25 @@ Share a hosted invoice link so your customer can view the invoice and download t
 
 <Frame>![Invoice details panel on the hosted invoice page with dates, status, billing addresses, memo and payments](/images/docs/invoices/hosted-invoice/hosted-invoice-details.png)</Frame>
 
-The page shows your business name and the billing email from your account settings, so your customer knows who to contact about the invoice.
+The page shows the issuer's name and billing email so your customer knows who to contact about the invoice.
+
+### Issuer branding
+
+The hosted invoice response can include `tenant.logo_url` and `tenant.icon_url`. If you self-host, set `assets.base_url` to your public asset endpoint, such as `https://api.example.com/v1/assets`. If it's empty, the API omits the URLs.
+
+To upload a logo, set `FLEXPRICE_API_KEY` to a key with environment write access and `ENVIRONMENT_ID` to that key's environment ID. Set `FLEXPRICE_BASE_URL` to your regional API URL including `/v1`.
+
+```bash
+curl -X PUT "$FLEXPRICE_BASE_URL/environments/$ENVIRONMENT_ID/branding/logo" \
+  -H "x-api-key: $FLEXPRICE_API_KEY" \
+  -F "file=@logo.png"
+```
+
+Use `icon` instead of `logo` for a square icon. Upload a PNG or JPEG up to 512 KiB, at least 128 pixels on each side and no more than 4,000,000 pixels in total. Upload only images you intend to make public. Anyone with the asset URL can load the image.
+
+* Read the current URLs with `GET /v1/environments/{id}/branding`. Uploading the same asset type replaces it. Use `DELETE /v1/environments/{id}/branding/{asset}` to remove it.
+* For a billing entity, use `/v1/billing-entities/{id}/branding` with the same methods and asset names. If the entity has either image, Flexprice uses only that entity's images. For example, an entity with just an icon doesn't inherit the environment logo. Remove both overrides to inherit the environment's images again.
+* When generating an invoice PDF, Flexprice uses the logo first. If only the icon is available, the default invoice template shows it beside the issuer's name.
 
 ## Getting the Link
 
@@ -96,7 +114,7 @@ On a Flexprice-hosted page, your customer sees:
 * **Flexprice hosted-page URL required.** Flexprice-hosted links are not generated without a configured URL. An invoice synced to Stripe instead uses its Stripe-hosted URL. Without either URL, invoice emails have no **View invoice** button.
 * **Finalized invoices only.** Draft invoices have no link, and invoices finalized before hosted invoice pages were available have none either.
 * **Pay can be disabled.** Due or overdue invoices still show a disabled **Pay** button when the requirements in [When online payment is available](#when-online-payment-is-available) are not met. The tooltip tells the customer to contact your business.
-* **No custom domain or branding yet.** The page is served from `invoice.flexprice.io` and shows your business name.
+* **No custom domain.** The page is served from `invoice.flexprice.io`.
 
 <Warning>
 Anyone with the link can view the invoice, including your customer's name and billing address. Share it only with the people who should see the invoice.

@@ -39,7 +39,7 @@ inv_01K76TCFSQX6JY5C43WT2G1EE8,tenant_01K0F7AQCZR5THSG9MHEZE8VKR,env_01K0F7AQEQF
 
 ### Events
 
-Feature usage events and billing-related activity data.
+The dashboard's **Events** export (`entity_type: "events"`) contains metered usage. To inspect the original event properties instead, [export raw events through the API](#export-raw-events).
 
 **Example Export (First Row):**
 
@@ -499,7 +499,7 @@ You can download exported files directly from the Runs tab for any connection ty
 
 ### Accessing Exported Files
 
-Each completed run provides a direct S3 file URL:
+For exports to your own buckets, check the run's delivery results to see which buckets received the file.
 
 **File Naming Convention:**
 
@@ -674,7 +674,36 @@ The API accepts `hourly`, `daily`, `weekly`, `monthly`, and `manual`. Older expo
 
 Set `schedule.timezone` to an IANA timezone when sending a schedule. For daily, weekly, and monthly exports, choose a local time that daylight saving does not skip or repeat. After an export has a completed run, create a new export if you need to change the timezone.
 
-Omit `connection_id` to export to Flexprice-managed storage without creating a connection. Supply `job_config` when you provide a connection. Without one, `job_config` can only contain `compression` and `export_metadata_fields`, where the source supports them.
+Omit both `connection_id` and `destinations` to use Flexprice-managed storage. For a single connection, send a top-level `connection_id` with its storage settings in `job_config`.
+
+### Export raw events
+
+Use `entity_type: "raw_events"` instead of `"events"` in `POST /v1/tasks/scheduled` to export individual events by event timestamp. The window includes the start and excludes the end. The CSV contains `id`, `tenant_id`, `environment_id`, `external_customer_id`, `customer_id`, `event_name`, `source`, `timestamp`, `ingested_at`, and `properties` (JSON). It doesn't include meter quantities or price IDs.
+
+### Send one export to multiple buckets
+
+Check `GET /v1/tasks/scheduled/capabilities` first. If `multi_destination` is true, you can send the same file to up to 10 destinations. Otherwise, use one destination.
+
+For example, send this body to `POST /v1/tasks/scheduled` with your own active S3 connection IDs, buckets, and regions:
+
+```json
+{
+  "entity_type": "raw_events",
+  "interval": "daily",
+  "enabled": true,
+  "job_config": { "compression": "gzip" },
+  "destinations": [
+    { "connection_id": "conn_analytics", "bucket": "analytics-example", "region": "us-east-1", "key_prefix": "events/" },
+    { "connection_id": "conn_archive", "bucket": "archive-example", "region": "us-west-2", "key_prefix": "events/" }
+  ]
+}
+```
+
+Don't send a top-level `connection_id` with `destinations`. Each destination needs a distinct combination of endpoint, bucket, and key prefix. Keep only `compression` and, for supported sources, `export_metadata_fields` in `job_config`.
+
+Check `metadata.deliveries` even when the run completes. If one upload succeeds and another fails, the run can still complete. Check each entry's `target` and `status` before rerunning.
+
+To replace the list, send `destinations` to `PUT /v1/tasks/scheduled/{id}`. Omit it to keep the current destinations or send `"destinations": []` to switch to Flexprice-managed storage. Deleting a connection removes its destinations. If none remain, the export is disabled. Set a destination or select managed storage before enabling it again.
 
 ### Schedule a report or saved view
 
@@ -805,7 +834,7 @@ x-api-key: {api_key}
 
 S3 Export provides a comprehensive solution for automated data exports to Amazon S3. Key takeaways:
 
-- **Four Data Types**: Export invoices, events, credit top-ups, and credit usage data
+* **Event data**: Choose metered usage or raw events through the API
 - **Flexible Scheduling**: Hourly or daily automated exports
 - **Secure Storage**: Multiple encryption options for data at rest
 - **Manual Export Capability**: Trigger manual exports anytime
