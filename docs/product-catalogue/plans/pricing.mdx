@@ -181,29 +181,19 @@ curl -X DELETE "https://us.api.flexprice.io/v1/prices/{price_id}" \
 
 #### **Price Termination Behavior**
 
-When a price is terminated:
-
-- **Active subscriptions** continue to use the terminated price until the end date
-- **New subscriptions** cannot be created with the terminated price
-- **Billing continues normally** until the termination date
-- **Line items are automatically ended** when the price expires
+Ending a plan price doesn't automatically end the corresponding charges on existing subscriptions. For usage prices, run price sync. For fixed fees, [end the line item](/docs/subscriptions/subscription-line-item-overrides#removing-a-line-item) on each affected subscription.
 
 ### **Synchronizing Plan Prices with Existing Subscriptions**
 
-**⚠️ Important: After terminating prices, you must run the Plan Price Sync API to ensure existing subscriptions reflect the changes.**
+Price sync applies only to usage prices. It leaves fixed fees and subscription-specific overrides unchanged.
 
 #### **Why Plan Price Sync is Required**
 
-When you terminate a price in a plan:
-
-1. **Existing subscriptions still reference the old price**
-2. **Line items need to be updated** to reflect the termination
-3. **Billing calculations must be adjusted** for the new pricing structure
-4. **Override prices and customizations** need to be preserved
+Existing subscriptions reference the old price. Sync copies the usage price's end date to open line items so billing stops on schedule.
 
 #### **Running Plan Price Sync**
 
-Use the Plan Price Sync API to synchronize terminated prices across all existing subscriptions. In the dashboard, select **Sync to subscriptions** in the plan's **⋯** menu; the sync runs in the background.
+In the dashboard, select **Sync to subscriptions** in the plan's **⋯** menu. The sync runs in the background.
 
 **API Endpoint:** `POST /plans/{plan_id}/sync/subscriptions`
 
@@ -216,14 +206,7 @@ curl -X POST "https://us.api.flexprice.io/v1/plans/{plan_id}/sync/subscriptions"
 
 #### **What Plan Price Sync Does**
 
-The sync process:
-
-1. **Identifies all active subscriptions** using the plan
-2. **Processes each subscription** to update line items
-3. **Ends line items for terminated prices** (unless overridden)
-4. **Creates line items for new active prices** (if applicable)
-5. **Preserves subscription-specific overrides** and customizations
-6. **Maintains billing continuity** throughout the transition
+[Price sync](/docs/subscriptions/subscription-line-item-overrides#what-sync-does) adds missing usage charges and ends open charges for usage prices with an end date. For example, if you retire a per-call charge and a monthly fee, sync ends only the per-call charge.
 
 #### **Best Practices for Price Termination**
 
@@ -237,10 +220,9 @@ The sync process:
    - Give customers time to adjust
    - Maintain billing stability
 
-3. **Always Run Plan Price Sync**
-   - Run sync after any price changes
-   - Ensure existing subscriptions are updated
-   - Verify billing accuracy
+3. **Sync usage prices**
+   * Run sync after ending a usage price.
+   * Check the end date on affected subscription line items.
 
 4. **Monitor the Process**
    - Check that the sync workflow completed
@@ -273,27 +255,11 @@ Only one sync per plan runs at a time. Starting another while one is running ret
 
 #### **Common Scenarios**
 
-**Scenario 1: Price Increase**
+**Replace a usage rate.** [Update the plan price](/docs/product-catalogue/plans/update-price) with the new rate and `effective_from`, then run sync. The old rate ends when the new one starts.
 
-1. Terminate old price with future end date
-2. Create new price with higher amount
-3. Run plan price sync to update subscriptions
-4. Customers continue with old price until end date
-5. New billing period uses new price
+**Retire a metered feature.** End its usage price and run sync to stop billing. Review feature access separately.
 
-**Scenario 2: Feature Deprecation**
-
-1. Terminate price for deprecated feature
-2. Run plan price sync to end related line items
-3. Existing subscriptions lose access to feature
-4. New subscriptions cannot include deprecated feature
-
-**Scenario 3: Plan Restructuring**
-
-1. Terminate multiple prices simultaneously
-2. Create new pricing structure
-3. Run plan price sync to update all subscriptions
-4. Ensure billing continuity during transition
+**Change a fixed fee.** Sync keeps the existing fee. To move an active customer to the new amount, [update their line item](/docs/subscriptions/subscription-line-item-overrides#updating-a-line-item).
 
 ### **Troubleshooting Price Termination**
 
@@ -318,7 +284,7 @@ Only one sync per plan runs at a time. Starting another while one is running ret
 
 - **End date must be in the future** for scheduled termination
 - **Price must exist** and be accessible
-- **Plan must have active subscriptions** for sync to be meaningful
+* **Subscription eligibility** depends on the subscription status and whether it owns its line items.
 - **API key must have appropriate permissions**
 
 ### **API Reference**
