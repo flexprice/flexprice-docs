@@ -221,6 +221,19 @@ For `POST /events/analytics` requests with `window_size`, Flexprice allocates ch
 
 This distributes calculated charges for display. It does not add another charge.
 
+### Window Capacity in Usage Analytics
+
+For `measurement: window` commitments, use `POST /events/analytics` to see how much capacity a customer used, even when they prepaid and owe no true-up. Read each item's `commitment_info` for totals across the requested range. Set `window_size` to see the same fields on each entry in the item's `points` array.
+
+| Commitment type | Committed capacity | Unused capacity |
+| --- | --- | --- |
+| `quantity` (meter units) | `committed_quantity` | `unused_quantity` |
+| `amount` (item currency) | `committed_amount` | `unused_amount` |
+
+Subtract unused capacity from committed capacity to get the amount or quantity used. Flexprice omits zero values. These fields exclude billing-period commitments.
+
+For example, a commitment reserves 3 units per hour. A daily point with `"committed_quantity": "72"` and `"unused_quantity": "62"` means the customer used 10 reserved units. Flexprice calculates unused capacity each hour before adding it up for the day. Unused units from one hour can't cover overage in another.
+
 ## Updating a Commitment
 
 Use [Update commitment](/api-reference/commitments/update-commitment) to change `name`, `invoice_label`, `invoice_description` or `metadata`. The new label and description apply to invoices generated afterwards.
