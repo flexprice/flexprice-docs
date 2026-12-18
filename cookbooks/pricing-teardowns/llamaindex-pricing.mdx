@@ -1,0 +1,85 @@
+---
+title: "Can Flexprice Handle LlamaIndex's Pricing?"
+sidebarTitle: "LlamaIndex Pricing"
+description: "Model LlamaIndex's LlamaParse credit pack in Flexprice"
+---
+
+LlamaIndex gives a LlamaParse Pay-as-you-go organization 10,000 credits a month. Buying more credits creates a second balance with its own expiry date.
+
+<Frame caption="LlamaIndex plan comparison from the official site, 2026-12-18. Modeled here: LlamaParse credit pack.">
+  <img src="/images/pricing-teardowns/llamaindex/llamaindex-2026-12-18.png" alt="US LlamaParse plans with 10,000 monthly credits and $1.25 per thousand purchased credits on Pay-as-you-go" />
+</Frame>
+
+[View the official pricing page](https://www.llamaindex.ai/pricing).
+
+This example covers a US Pay-as-you-go organization buying 20,000 LlamaParse credits after consuming its monthly allowance.
+
+The worked bill excludes Pro, Enterprise, promotional credits, automatic reloads, legacy plans, per-page rating, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits |
+| Industry | Document processing |
+| Buyer | Document processing teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Prepaid packs; Purchase expiry |
+
+## What LlamaIndex charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pay-as-you-go | $0 per month with 10,000 credits that reset monthly without rollover | Start after the free balance reaches zero |
+| Purchased credits | $1.25 per 1,000, sold in increments of 5,000 from 10,000 to 1,000,000 | Validate pack size before checkout |
+| Spend order | Monthly credits first, purchased credits expire one year after purchase | Give each purchase its own expiration date |
+
+## Design takeaways
+
+1. **Validate the purchase quantity once.** The rate uses thousands, but a 1,000-credit order is below the minimum. Validate the pack before funding the wallet and preserve individual credit units for spending. [Published terms](https://developers.llamaindex.ai/llamaparse/general/billing/).
+2. **Keep the purchase date through renewal.** A January purchase can still fund work in February. For a recurring implementation, give monthly grants higher spending priority and expire only their unused portion at reset. [Published terms](https://developers.llamaindex.ai/llamaparse/general/billing/).
+
+## How LlamaIndex's pricing maps to Flexprice
+
+| LlamaIndex concept | Flexprice configuration |
+| --- | --- |
+| Prepayment | Purchased top-up of 20,000 credits |
+| Wallet value | USD 0.00125 per credit |
+| Rated usage | Simulated debit of 3,000 credits |
+
+Set both [wallet conversion rates](/docs/wallet/conversion-rate) to $0.00125 per credit ($1.25 ÷ 1,000). This test starts with zero credits and records a purchase settled outside Flexprice.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_llamaindex_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "0.00125",
+  "topup_conversion_rate": "0.00125"
+}
+```
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Purchased**. Enter 20,000 credits. Set **Expires on** to one year after the simulated purchase date. Leave **Invoice the customer** off to simulate an external payment. Use the simulated payment ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 3,000 credits, add the job ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per job.
+
+## Worked bill
+
+An organization buys 20,000 credits for 20 × $1.25 = **$25.00**. A job consumes 3,000 credits. That leaves **17,000 credits** worth $21.25 at this rate. The debit draws on the purchase and creates no second payment.
+
+## Pricing sources
+
+- US plan allowances and purchase rates. [LlamaIndex pricing](https://www.llamaindex.ai/pricing).
+- Pack sizes, spend order and expiry. [LlamaIndex billing guide](https://developers.llamaindex.ai/llamaparse/general/billing/).
+
+Pricing checked on 2026-12-18.
+
+## Related guide
+
+[OpenRouter pricing](/cookbooks/pricing-teardowns/openrouter-pricing)

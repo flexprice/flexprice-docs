@@ -1,0 +1,86 @@
+---
+title: "Can Flexprice Handle Recall.ai's Pricing?"
+sidebarTitle: "Recall.ai Pricing"
+description: "Model Recall.ai's prepaid Meeting Bot API usage in Flexprice"
+---
+
+Recall.ai charges $0.50 an hour for a standard meeting bot on Pay As You Go. A bot can spend time waiting for admission before it records anything. Those seconds count toward the charge.
+
+<Frame caption="Recall.ai plan comparison from the official site, 2026-12-18. Modeled here: prepaid Meeting Bot API usage.">
+  <img src="/images/pricing-teardowns/recallai/recallai-2026-12-18.png" alt="Recall.ai Pay As You Go at $0.50 per recording hour compared with Launch and Enterprise" />
+</Frame>
+
+[View the official pricing page](https://www.recall.ai/pricing).
+
+This example covers one standard Pay As You Go bot after the first five free recording hours.
+
+The worked bill excludes Launch, Enterprise, the Desktop Recording SDK, larger bots, transcription, paid storage, automatic reloads, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Credits |
+| Industry | Meeting APIs |
+| Buyer | Developers building meeting integrations |
+| Sales motion | Self-serve |
+| Billing mechanics | Active bot seconds; Prepaid balance |
+
+## What Recall.ai charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pay As You Go | First 5 recording hours free, then $0.50 per standard bot-hour | Use only paid duration in this example |
+| Active interval | From joining_call to a terminal state, rounded to the nearest second | Include time in the waiting room |
+| Balance | Prepaid credits with optional automatic funding | Simulate one purchase and one usage debit |
+
+## Design takeaways
+
+1. **Keep the bot timeline.** The recorded file can be shorter than the paid interval. Retain the join and terminal timestamps alongside the bot ID so support can explain the difference. [Published terms](https://docs.recall.ai/docs/calculating-usage).
+2. **Distinguish funding from consumption.** A low balance can trigger an automatic purchase. Store the payment receipt separately from the bot ID so a reload does not appear as more minutes of usage. [Published terms](https://docs.recall.ai/docs/billing-faq).
+
+## How Recall.ai's pricing maps to Flexprice
+
+| Recall.ai concept | Flexprice configuration |
+| --- | --- |
+| Prepayment | Purchased top-up of 20 credits |
+| Wallet value | USD 1 per credit |
+| Rated usage | Simulated debit of 0.25 credits |
+
+Use one credit per USD and a simulated $20 purchase. Adding a payment method to Recall.ai enables automatic top-ups by default. For this isolated Flexprice test, leave them off. The sources do not establish credit expiry or exact posting latency.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_recallai_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "1",
+  "topup_conversion_rate": "1"
+}
+```
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Purchased**. Enter 20 credits. Leave expiry blank for this same-day test. Leave **Invoice the customer** off to simulate an external payment. Use the simulated payment ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 0.25 credits, add the job ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per job.
+
+## Worked bill
+
+The bot waits 300 seconds and spends 1,500 more seconds in the call. The charge is (300 + 1,500) ÷ 3,600 × $0.50 = **$0.25**. The original **$20.00** payment leaves **$19.75** in the wallet. Keep the duration in seconds until the final calculation.
+
+## Pricing sources
+
+- Recording rate and introductory hours. [Recall.ai pricing](https://www.recall.ai/pricing).
+- Self-serve prepayment and automatic reloads. [Recall.ai billing FAQ](https://docs.recall.ai/docs/billing-faq).
+- Active time and nearest-second rounding. [Recall.ai usage guide](https://docs.recall.ai/docs/calculating-usage).
+
+Pricing checked on 2026-12-18.
+
+## Related guide
+
+[OpenRouter pricing](/cookbooks/pricing-teardowns/openrouter-pricing)

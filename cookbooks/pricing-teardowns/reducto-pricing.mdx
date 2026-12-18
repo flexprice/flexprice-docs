@@ -1,0 +1,234 @@
+---
+title: "Can Flexprice Handle Reducto's Pricing?"
+sidebarTitle: "Reducto Pricing"
+description: "Model Reducto's Standard Parse page charges in Flexprice"
+---
+
+Reducto charges ten times as much per page for r-1 Parse as for r-1 mini. Two document pipelines can process the same number of pages and produce different bills depending on the model mix.
+
+<Frame caption="Reducto plan comparison from the official site, 2026-12-18. Modeled here: Standard Parse page charges.">
+  <img src="/images/pricing-teardowns/reducto/reducto-2026-12-18.png" alt="Reducto Standard with $150 in free usage alongside Growth and Enterprise" />
+</Frame>
+
+<Frame caption="Reducto endpoint rates from the official site, 2026-12-18. Modeled here: Standard Parse page charges.">
+  <img src="/images/pricing-teardowns/reducto/reducto-rates-2026-12-18.png" alt="Standard rates per thousand pages for Parse, Extract and other endpoints" />
+</Frame>
+
+[View the official pricing page](https://reducto.ai/pricing).
+
+This example covers ordinary on-demand r-1 and r-1 mini Parse requests at Standard list rates after the introductory credit has been spent.
+
+The worked bill excludes Growth, Enterprise, batch discounts, add-ons, legacy rates, non-Parse endpoints, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Document processing |
+| Buyer | Teams building document pipelines |
+| Sales motion | Self-serve |
+| Billing mechanics | Per-page rates; Model-specific meters |
+
+## What Reducto charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard | $150 of free usage advertised for new accounts | Check the actual remaining credit before rating paid pages |
+| r-1 Parse | $10 per 1,000 pages | $0.01 per page |
+| r-1 mini Parse | $1 per 1,000 pages | $0.001 per page |
+
+## Design takeaways
+
+1. **Record the model on each job.** Switching 1,000 pages from r-1 to mini saves $9 at list rates. Keep the two page totals separate so a model change is visible on the bill. [Published terms](https://docs.reducto.ai/reference/credit-usage).
+2. **Preserve partial thousands.** The published estimate divides page counts by 1,000. Rounding each document up to a thousand would overcharge teams processing short files. [Published terms](https://reducto.ai/pricing.md).
+
+## How Reducto's pricing maps to Flexprice
+
+| Reducto concept | Flexprice configuration |
+| --- | --- |
+| r-1 Parse pages | Monthly SUM of `pages`, with $0.01 per unit billed in arrears |
+| r-1 mini Parse pages | Monthly SUM of `pages`, with $0.001 per unit billed in arrears |
+
+Route each billable page to exactly one summary by model. Only include regular on-demand jobs. The test assumes a payment method is on file and uses monthly arrears to collect the rated usage. Reducto’s exact collection schedule and the expiry of free usage remain unconfirmed.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Reducto Standard Parse page charges example",
+  "lookup_key": "reducto_pricing_example",
+  "description": "ordinary on-demand r-1 and r-1 mini Parse requests at Standard list rates after the introductory credit has been spent"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**r-1 Parse pages**
+
+```json
+{
+  "name": "r-1 Parse pages",
+  "lookup_key": "reducto_standard_summary_pages",
+  "type": "metered",
+  "meter": {
+    "name": "r-1 Parse pages",
+    "event_name": "reducto_standard_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "pages"
+    }
+  }
+}
+```
+
+**r-1 mini Parse pages**
+
+```json
+{
+  "name": "r-1 mini Parse pages",
+  "lookup_key": "reducto_mini_summary_pages",
+  "type": "metered",
+  "meter": {
+    "name": "r-1 mini Parse pages",
+    "event_name": "reducto_mini_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "pages"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**r-1 Parse pages**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_reducto_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "r-1 Parse pages",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_reducto_standard_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.01"
+}
+```
+
+**r-1 mini Parse pages**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_reducto_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "r-1 mini Parse pages",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_reducto_mini_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.001"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_reducto_example",
+  "plan_id": "plan_reducto_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_reducto_standard_example",
+    "price_reducto_mini_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**r-1 Parse pages**
+
+```json
+{
+  "event_name": "reducto_standard_summary",
+  "event_id": "evt_reducto_standard_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_reducto_example",
+  "properties": {
+    "pages": "1250"
+  }
+}
+```
+
+**r-1 mini Parse pages**
+
+```json
+{
+  "event_name": "reducto_mini_summary",
+  "event_id": "evt_reducto_mini_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_reducto_example",
+  "properties": {
+    "pages": "7500"
+  }
+}
+```
+
+## Worked bill
+
+The January totals are 1,250 r-1 pages × $0.01 = $12.50 and 7,500 mini pages × $0.001 = $7.50. The two lines total **$20.00**. The account used up its promotional balance before January.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Standard plan and introductory usage. [Reducto pricing](https://reducto.ai/pricing).
+- Proportional calculation and batch discount. [Reducto pricing formula](https://reducto.ai/pricing.md).
+- Conditions for charging beyond free usage. [Reducto terms](https://reducto.ai/terms).
+- Per-model list rates. [Reducto usage guide](https://docs.reducto.ai/reference/credit-usage).
+
+Pricing checked on 2026-12-18.
+
+## Related guide
+
+[Trigger.dev pricing](/cookbooks/pricing-teardowns/trigger-dev-pricing)
