@@ -1,0 +1,192 @@
+---
+title: "Can Flexprice Handle Augment Code's Pricing?"
+sidebarTitle: "Augment Code Pricing"
+description: "Model Augment Code's Standard team subscription in Flexprice"
+---
+
+Augment Code charges $20 a month for Standard across up to 50 seats. The team shares $20 of usage, so adding a developer within that limit changes how quickly the team spends its allowance.
+
+<Frame caption="Augment Code plan comparison from the official site, 2026-12-18. Modeled here: Standard team subscription.">
+  <img src="/images/pricing-teardowns/augmentcode/augmentcode-2026-12-18.png" alt="Standard and Business team prices of $20 and $100 monthly alongside Enterprise" />
+</Frame>
+
+[View the official pricing page](https://www.augmentcode.com/pricing).
+
+This example covers one Standard workspace with 12 members sharing its January allowance.
+
+The worked bill excludes Business, Enterprise, top-ups, model-specific rate calculations, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI development tools |
+| Buyer | Software development teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Flat team fee; Shared monthly allowance |
+
+## What Augment Code charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Standard | $20 per month for up to 50 seats | Attach one fixed price to the workspace |
+| Included usage | $20 monthly across models, Context Engine and compute | Track 2,000 cents in one shared grant |
+| Additional funds | Purchased top-ups are valid for 12 months | Keep purchase dates separate from the included allowance |
+
+## Design takeaways
+
+1. **Check membership before billing.** A twelfth member can join without increasing the fee. Enforce the 50-seat ceiling at invitation time and keep the subscription quantity at one. [Published terms](https://www.augmentcode.com/pricing).
+2. **Pool costs after rating.** Two developers may run different models. Convert their activity into the same dollar unit before combining it so both spend from the same allowance. [Published terms](https://www.augmentcode.com/pricing).
+
+## How Augment Code's pricing maps to Flexprice
+
+| Augment Code concept | Flexprice configuration |
+| --- | --- |
+| Workspace usage in cents | Monthly SUM of `usage_cents` with a 2,000-unit quantity grant |
+| Standard workspace | Fixed monthly price of $20.00 USD in advance |
+
+Use one customer per workspace. The application adds up rated costs at full precision and reports a whole-cent total in this example. Assume advance billing and a fresh grant each month for the test. Confirm collection timing and any carryover of included funds for your agreement. The 12-month validity applies to separate purchases.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Augment Code Standard team subscription example",
+  "lookup_key": "augmentcode_pricing_example",
+  "description": "one Standard workspace with 12 members sharing its January allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Workspace usage in cents**
+
+```json
+{
+  "name": "Workspace usage in cents",
+  "lookup_key": "augmentcode_spend_summary_usage_cents",
+  "type": "metered",
+  "meter": {
+    "name": "Workspace usage in cents",
+    "event_name": "augmentcode_spend_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "usage_cents"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Workspace usage in cents**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_augmentcode_example",
+  "feature_id": "feat_augmentcode_spend_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "2000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Standard workspace**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_augmentcode_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Standard workspace",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "20.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_augmentcode_example",
+  "plan_id": "plan_augmentcode_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_augmentcode_standard_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Workspace usage in cents**
+
+```json
+{
+  "event_name": "augmentcode_spend_summary",
+  "event_id": "evt_augmentcode_spend_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_augmentcode_example",
+  "properties": {
+    "usage_cents": "1550"
+  }
+}
+```
+
+## Worked bill
+
+The team spends $11.50 on models, $3 on Context Engine and $1 on compute. Send 1,550 cents once. The team has 2,000 − 1,550 = **450 cents** left. The fixed invoice is **$20.00** for all 12 members. The $15.50 consumed is already included.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Team fee and seat ceiling. [Augment Code pricing](https://www.augmentcode.com/pricing).
+- Dollar usage across models and compute. [Augment Code Cosmos pricing](https://docs.augmentcode.com/models/token-based-pricing).
+
+Pricing checked on 2026-12-18.
+
+## Related guide
+
+[Trigger.dev pricing](/cookbooks/pricing-teardowns/trigger-dev-pricing)

@@ -1,0 +1,131 @@
+---
+title: "Can Flexprice Handle Factory's Pricing?"
+sidebarTitle: "Factory Pricing"
+description: "Model Factory's individual Pro fee in Flexprice"
+---
+
+Factory charges an individual developer $20 a month for Pro. A developer can reach a rolling usage limit during that month and still owe exactly $20 if they make no extra purchases.
+
+<Frame caption="Factory plan comparison from the official site, 2026-12-18. Modeled here: individual Pro fee.">
+  <img src="/images/pricing-teardowns/factory/factory-2026-12-18.png" alt="Factory Free, Pro at $20 per individual per month, Teams and custom plans" />
+</Frame>
+
+[View the official pricing page](https://factory.com/pricing).
+
+This example covers one individual Pro subscription for a full month.
+
+The worked bill excludes Free, Plus, Max, team plans, custom contracts, Extra Usage purchases, and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | AI development tools |
+| Buyer | Individual developers |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly fee; Individual subscription |
+
+## What Factory charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pro | $20 per individual per month | One fixed charge for one developer |
+| Managed inference | Independent 5-hour, 7-day and 30-day limits | Check access in the application |
+| Extra Usage | Prepaid, $10 minimum, no expiry | Track optional purchases in a separate wallet |
+
+## Design takeaways
+
+1. **Keep access checks on their own clock.** A developer can hit the five-hour limit while the seven-day window still has capacity. Evaluate each window when a request arrives. A monthly counter would miss that case. [Published terms](https://docs.factory.com/pricing/individuals.md).
+2. **Give purchased funds their own balance.** Standard usage does not carry over. Extra Usage does, so renewing Pro should preserve any purchased balance. [Published terms](https://docs.factory.com/pricing/individuals.md).
+
+## How Factory's pricing maps to Flexprice
+
+| Factory concept | Flexprice configuration |
+| --- | --- |
+| Individual Pro | Fixed monthly price of $20.00 USD in advance |
+
+The example assumes advance billing in Flexprice. Factory publishes the monthly rate but the exact invoice date for an individual checkout is unconfirmed. The test covers the fee only.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Factory individual Pro fee example",
+  "lookup_key": "factory_pricing_example",
+  "description": "one individual Pro subscription for a full month"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Individual Pro**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_factory_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Individual Pro",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "20.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_factory_example",
+  "plan_id": "plan_factory_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_factory_pro_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+One Pro subscriber uses the desktop app and CLI during January. Both belong to the same subscription. One individual × $20.00 gives an opening invoice of **$20.00**. With no extra purchases, the amount due for additional usage is $0.00.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Pro price and individual access. [Factory pricing](https://factory.com/pricing).
+- Rolling limits, standard usage and prepaid credits. [Factory individual plans](https://docs.factory.com/pricing/individuals.md).
+
+Pricing checked on 2026-12-18.
+
+## Related guide
+
+[Trigger.dev pricing](/cookbooks/pricing-teardowns/trigger-dev-pricing)
