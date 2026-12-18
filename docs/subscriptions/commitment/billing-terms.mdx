@@ -180,6 +180,16 @@ Without recurring `ARREAR` cadence, the range is `[start_time, end_time)`. It in
 
 The response includes `invoice_cadence` for recurring terms. It omits the field for one-time terms, settlements, and fees. `total_cost_with_instalments` adds invoiced instalment amounts to `total_cost`; scheduled instalments are listed but not added. If `sources` or `property_filters` is nonempty, or if no instalments match the request, the response omits `instalments`. When `"expand": ["instalments"]` is requested in these cases, `total_cost_with_instalments` equals `total_cost`.
 
+### Allocated Cost by Usage Window
+
+To see what reserved capacity costs during a reporting period, use `POST /events/analytics` with a `measurement: window` commitment collected through billing terms. Read `commitment_info.allocated_commitment_cost` on each item for the requested range. Set `window_size` to see `allocated_commitment_cost` on each entry in `points`. You don't need to expand `instalments`.
+
+Flexprice spreads each scheduled or invoiced instalment evenly across active meter buckets in its service period, including idle buckets. The bill date can fall outside the report. Each bucket counts when it ends. Early termination redistributes invoiced amounts across eligible buckets up to termination, so historical allocations can change. Cancelled instalments, settlements and cancellation fees don't count.
+
+For example, a USD 300 instalment covers 30 daily buckets on one item. Each day gets USD 10, even on days with no usage. If a day's `cost` is USD 2 in overage, add that point's `allocated_commitment_cost` to get an amortized cost of USD 12.
+
+Use the item's currency. The allocation doesn't change billed costs or true-ups. Don't add it to `total_cost_with_instalments`, which already counts invoiced instalments by bill date.
+
 ### Instalment Object
 
 | Field | Description |
