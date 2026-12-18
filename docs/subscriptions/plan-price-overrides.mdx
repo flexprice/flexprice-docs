@@ -15,6 +15,18 @@ Plan price overrides let you customize pricing for a specific customer when crea
 To change the standard usage rate for existing subscriptions, update the plan price and run [price sync](/docs/subscriptions/subscription-line-item-overrides#what-sync-does). Sync leaves fixed charges and negotiated rates unchanged.
 
 
+## Add a markup to usage prices
+
+Set `markup_percent` in the `POST /subscriptions` request to charge a customer a percentage above your standard usage rates. For example, `"markup_percent": "25"` raises a $0.04 per-call rate to $0.05. The monthly fixed fee stays the same.
+
+Use a percentage greater than 0 and at most 1000, with up to two decimal places. Omit the field for no markup. You can't combine a markup with subscription phases.
+
+* The markup applies to plan and addon usage prices. For tiered usage, it increases the unit rate and any flat amount in each tier without changing the tier boundaries.
+* A manual rate in `override_line_items` takes precedence for that price. Flexprice doesn't add the markup to your negotiated rate.
+* When you [sync a new plan rate](/docs/product-catalogue/plans/update-price), Flexprice applies the percentage to the new rate. If the plan rate rises to $0.08 per call, the same customer pays $0.10 after sync.
+
+The customer portal's subscription list and detail responses show the resulting rates without the markup percentage or the source price ID in `overridden_price_id`.
+
 ## How to Apply Overrides
 
 Pass an `override_line_items` array in the create subscription request. Each entry references a plan price by `price_id` and specifies what to change.
@@ -95,7 +107,7 @@ These fields are always inherited from the original plan price and cannot be cha
 When an override is processed, Flexprice:
 
 1. Creates a new **subscription-scoped price** with `entity_type = SUBSCRIPTION` and the overridden values
-2. Sets `parent_price_id` on the new price to the original plan price's ID — preserving the lineage
+2. Sets `parent_price_id` to the root price ID and `override_source` to `MANUAL` for a manual override
 3. The subscription's line item points to this subscription-scoped price
 
 The plan price is untouched. Other subscribers on the same plan are unaffected.
