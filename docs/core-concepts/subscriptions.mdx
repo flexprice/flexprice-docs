@@ -74,6 +74,26 @@ With `"billing_cycle": "anniversary"`, the default, billing periods repeat from 
   By default, the short first period of a calendar subscription bills fixed charges in full, so a customer who starts on April 15 pays a whole month's fee for half a month. Send `"proration_behavior": "create_prorations"` to charge only for the part of the period the customer gets. Flexprice rejects `create_prorations` with a `start_date` before today (UTC).
 </Warning>
 
+## Billing periods longer than one year
+
+The longest `billing_period` is `ANNUAL`. A multi-year contract can bill once a year or once for the whole term:
+
+- **One invoice each year:** create the subscription with `"billing_period": "ANNUAL"` and an `end_date` at the end of the term. A three-year contract then has three yearly billing periods, each closed with its own invoice. You can set this up in the dashboard with the **Ends** field.
+- **One invoice for the whole term:** send `billing_period_count` with the period. With `"billing_period": "ANNUAL"` and `"billing_period_count": 3`, one billing period covers three years and closes with one invoice. Give the plan's prices the same `billing_period` and `billing_period_count`.
+
+`billing_period_count` defaults to `1` and must be positive. The dashboard takes the billing period from the plan and has no period count field, so create a subscription with a count above `1` through [Create subscription](/api-reference/subscriptions/create-subscription).
+
+```json
+{
+  "external_customer_id": "cust_123",
+  "plan_id": "plan_123",
+  "currency": "USD",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 3,
+  "start_date": "2026-12-01T00:00:00Z"
+}
+```
+
 ## Running several subscriptions for one customer
 
 A customer can hold several subscriptions, each billed on its own schedule. Events aren't assigned to a subscription, though: a usage line item bills every event of the customer that its feature counts, between the line item's start and end dates. If two of a customer's subscriptions price the same metered feature, both bill the same events, and the customer pays for that usage twice.
