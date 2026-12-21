@@ -1,9 +1,9 @@
 ---
 title: "Plan Price Overrides"
-description: "Give a specific customer custom rates without changing the plan for everyone else. Apply overrides at subscription creation time."
+description: "Set a negotiated price or apply a percentage markup to usage rates. Change or remove the markup now or at renewal."
 ---
 
-Plan price overrides let you customize pricing for a specific customer when creating a subscription. The plan itself stays unchanged — only this subscription uses the overridden rates.
+You can sell the same plan to customers at different rates. Use a manual override to lock in a negotiated price for one charge. Use a [subscription markup](#add-a-markup-to-usage-prices) to keep eligible usage rates a percentage above the catalog price.
 
 ## When to Use
 
@@ -24,6 +24,27 @@ Use a percentage greater than 0 and at most 1000, with up to two decimal places.
 * The markup applies to plan and addon usage prices. For tiered usage, it increases the unit rate and any flat amount in each tier without changing the tier boundaries.
 * A manual rate in `override_line_items` takes precedence for that price. Flexprice doesn't add the markup to your negotiated rate.
 * When you [sync a new plan rate](/docs/product-catalogue/plans/update-price), Flexprice applies the percentage to the new rate. If the plan rate rises to $0.08 per call, the same customer pays $0.10 after sync.
+
+For example, Northwind Logistics and Acme both subscribe to Communications Pro. Each pays the same monthly fee, but their usage rates reflect their individual markups.
+
+| Charge | Catalog price | Northwind Logistics (25%) | Acme (50%) |
+| --- | ---: | ---: | ---: |
+| Monthly platform fee | $49 | $49 | $49 |
+| SMS per message | $0.04 | $0.05 | $0.06 |
+| Voice per minute | $0.08 | $0.10 | $0.12 |
+| WhatsApp add-on per message | $0.02 | $0.025 | $0.03 |
+
+The markup also applies to eligible usage charges on add-ons you attach later. For package pricing, the price per package increases and the package size stays the same. Commitment amounts and rates stay unchanged.
+
+<Warning>
+  An immediate change splits usage into separate billing intervals. Flexprice can evaluate tiers, package rounding, and line item commitments separately for each interval. Choose `end_of_period` to keep the full period's usage together.
+
+  Avoid backdating a catalog price change across a markup change. Syncing that price can create overlapping charges for the same usage.
+</Warning>
+
+Sync any pending plan or add-on price updates first. If a binding commitment covers specific prices, Flexprice rejects a change that would leave the commitment without coverage.
+
+To change the percentage on an active subscription, see [Manage a markup with the API](#manage-a-markup-with-the-api).
 
 The customer portal's subscription list and detail responses show the resulting rates without the markup percentage or the source price ID in `overridden_price_id`.
 
@@ -177,6 +198,52 @@ Flexprice bills the overridden line item at its subscription-specific rate. Upda
 
 To change an override on a live subscription, update the line item directly using the subscription line item update API. See [Subscription Line Item Overrides](/docs/subscriptions/subscription-line-item-overrides).
 
+
+## Manage a markup with the API
+
+Use `type: "markup"` to change all eligible usage rates on an active subscription. A new percentage replaces the previous one. For example, changing Northwind's markup from 25% to 30% raises its SMS rate from $0.05 to $0.052, calculated from the $0.04 catalog rate.
+
+### Choose when the change takes effect
+
+| `change_at` | Effect |
+| --- | --- |
+| `immediate` (default) | Earlier usage keeps its previous rate. The new rate applies from the time you execute the change. |
+| `end_of_period` | The current rate stays in effect until the next billing period starts. The subscription must renew at that boundary. |
+
+### Preview and apply a change
+
+1. Send the following body to `POST /subscriptions/{id}/modify/preview` to preview Northwind's 30% markup for renewal.
+2. Review the affected line items in `changed_resources.line_items` and the effective time in `scheduled_at`. The preview leaves the subscription unchanged.
+3. Send the same body to `POST /subscriptions/{id}/modify/execute` to schedule the change.
+
+```json
+{
+  "type": "markup",
+  "markup_params": {
+    "action": "set",
+    "markup_percent": "30",
+    "change_at": "end_of_period"
+  }
+}
+```
+
+For a scheduled change, save the returned `schedule_id`. The `scheduled_at` field tells you when the new markup takes effect.
+
+### Cancel a pending change or remove an active markup
+
+**Cancel a pending change** to keep the current rates. Find the pending change with `GET /subscriptions/{id}/schedules`, then call `POST /subscriptions/schedules/{schedule_id}/cancel`. Cancel a pending markup change before scheduling a replacement.
+
+**Remove an active markup** to restore catalog rates on eligible charges. Preview and execute the following body to remove it at renewal. Omit `markup_percent` entirely. A value of `0` is invalid.
+
+```json
+{
+  "type": "markup",
+  "markup_params": {
+    "action": "remove",
+    "change_at": "end_of_period"
+  }
+}
+```
 
 ## Related Topics
 
