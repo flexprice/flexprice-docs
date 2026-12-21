@@ -1,0 +1,198 @@
+---
+title: "Can Flexprice Handle Tinybird's Pricing?"
+sidebarTitle: "Tinybird Pricing"
+description: "Model Tinybird's Developer capacity and vCPU bursts in Flexprice"
+---
+
+Tinybird charges $49 a month for the selected 0.5 vCPU Developer size. When queries use more capacity, each excess vCPU-second adds $0.0002. A short burst can cost extra even if the cluster sits idle for most of the day.
+
+<Frame caption="Tinybird plan selector from the official site, 2026-12-21. Modeled here: Developer capacity and vCPU bursts.">
+  <img src="/images/pricing-teardowns/tinybird/tinybird-2026-12-21.png" alt="Tinybird Developer at 0.5 vCPU and $49 per month alongside SaaS, Enterprise and Free" />
+</Frame>
+
+<Frame caption="Tinybird resource comparison from the official site, 2026-12-21. Modeled here: Developer capacity and vCPU bursts.">
+  <img src="/images/pricing-teardowns/tinybird/tinybird-rates-2026-12-21.png" alt="Tinybird Developer starting price and resource rows through the $0.0002 per second vCPU overage" />
+</Frame>
+
+[View the official pricing page](https://www.tinybird.co/pricing).
+
+This example covers one Developer organization with a 0.5 vCPU baseline and read and write bursts in January.
+
+The worked bill excludes Free, SaaS, Enterprise, resizing, on-demand jobs, excess storage, AI usage, transfers and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid |
+| Industry | Real-time analytics |
+| Buyer | Teams serving analytics queries |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly capacity fee and metered vCPU overage |
+
+## What Tinybird charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Plan size | Developer starts at $25 a month. The selected $49 size includes 0.5 vCPU and 25 GB of storage | Set one fixed price for the chosen size |
+| Burst capacity | S-1/2 can burst to three times its baseline. Each excess vCPU-second costs $0.0002 | Measure excess separately for each second |
+| Monthly invoice | Cycle starts on signup. Invoices include fixed costs and prior-period usage | Use the January 1 anniversary and separate the two charges |
+
+## Design takeaways
+
+1. **Measure excess before adding up the month.** Tinybird compares usage with available vCPU each second. Subtracting a month of idle capacity from a busy minute would erase billable bursts. [Published terms](https://www.tinybird.co/docs/forward/pricing/developer).
+2. **Combine workspaces before applying the baseline.** Workspaces in the same organization share one plan. Giving each workspace its own 0.5 vCPU subtraction could hide simultaneous demand. [Published terms](https://www.tinybird.co/docs/forward/pricing/developer).
+
+## How Tinybird's pricing maps to Flexprice
+
+| Tinybird concept | Flexprice configuration |
+| --- | --- |
+| Developer 0.5 vCPU | Fixed monthly price of $49.00 USD in advance |
+| Excess vCPU-seconds | Monthly SUM of `excess_vcpu_seconds`, with $0.0002 per unit billed in arrears |
+
+For each second, sum eligible CPU use across the organization and subtract 0.5 vCPU, with a floor of zero. Send only the accumulated excess. The test assumes advance billing for the fixed fee because the Developer guide specifies previous-period usage but leaves the exact fixed charge date open.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Tinybird Developer capacity and vCPU bursts example",
+  "lookup_key": "tinybird_pricing_example",
+  "description": "one Developer organization with a 0.5 vCPU baseline and read and write bursts in January"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Excess vCPU-seconds**
+
+```json
+{
+  "name": "Excess vCPU-seconds",
+  "lookup_key": "tinybird_burst_summary_excess_vcpu_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "Excess vCPU-seconds",
+    "event_name": "tinybird_burst_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "excess_vcpu_seconds"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Developer 0.5 vCPU**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_tinybird_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Developer 0.5 vCPU",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "49",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Excess vCPU-seconds**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_tinybird_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Excess vCPU-seconds",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_tinybird_burst_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.0002"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_tinybird_example",
+  "plan_id": "plan_tinybird_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_tinybird_capacity_example",
+    "price_tinybird_burst_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Excess vCPU-seconds**
+
+```json
+{
+  "event_name": "tinybird_burst_summary",
+  "event_id": "evt_tinybird_burst_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_tinybird_example",
+  "properties": {
+    "excess_vcpu_seconds": "5000"
+  }
+}
+```
+
+## Worked bill
+
+On January 1 the opening charge is $49.00. The organization uses 1.5 vCPUs for 5,000 seconds and stays at or below baseline otherwise. That gives (1.5 − 0.5) × 5,000 = 5,000 excess vCPU-seconds. The closing usage charge is 5,000 × $0.0002 = $1.00. Together the two charges for January total **$50.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the opening fee and the closing usage invoice separately. The subscription ends before a second capacity fee is due.
+
+## Pricing sources
+
+- The 0.5 vCPU selection costs $49 and the comparison table lists the overage rate. [Tinybird pricing](https://www.tinybird.co/pricing).
+- One plan covers the organization’s workspaces and invoices include prior-period usage. [Tinybird Developer plan](https://www.tinybird.co/docs/forward/pricing/developer).
+
+Pricing checked on 2026-12-21.
+
+## Related guide
+
+[Convex pricing](/cookbooks/pricing-teardowns/convex-pricing)
