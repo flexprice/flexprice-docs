@@ -1,0 +1,174 @@
+---
+title: "Can Flexprice Handle Neon's Pricing?"
+sidebarTitle: "Neon Pricing"
+description: "Model Neon's Launch compute in Flexprice"
+---
+
+A Postgres database can run for 100 hours and consume only 25 compute unit hours (CU-hours). Neon multiplies the time a compute runs by its size. On Launch, each CU-hour costs $0.106.
+
+<Frame caption="Neon plan comparison from the official site, 2026-12-21. Modeled here: Launch compute.">
+  <img src="/images/pricing-teardowns/neon/neon-2026-12-21.png" alt="Neon Free, Launch and Scale cards with estimated monthly costs and per-CU-hour rates" />
+</Frame>
+
+[View the official pricing page](https://neon.com/pricing).
+
+This example covers the compute line for a single Launch Postgres project in January.
+
+The worked bill excludes Free, Scale, storage, network transfer, extra branches, backups and other services and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Managed Postgres |
+| Buyer | Developers running Postgres applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Compute size multiplied by runtime, billed monthly |
+
+## What Neon charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Launch estimate | $16 per month for the selected side project example | Leave the fixed fee at zero |
+| Compute | $0.106 per CU-hour from the first unit | Sum each interval’s size times its duration |
+| Billing | Prior month invoiced on the first of the next month | Bill January usage in arrears |
+
+## Design takeaways
+
+1. **Split intervals when compute resizes.** Neon multiplies size by runtime. Applying the peak size to every hour would overcharge a project that scaled up for only one query. [Published terms](https://neon.com/docs/introduction/plans).
+2. **Keep estimates out of the price catalog.** The Launch selector shows a workload estimate. Store its assumptions in a forecast so changing the example workload cannot change an existing customer’s rate. [Published terms](https://neon.com/pricing).
+
+## How Neon's pricing maps to Flexprice
+
+| Neon concept | Flexprice configuration |
+| --- | --- |
+| Launch CU-hours | Monthly SUM of `cu_hours`, with $0.106 per unit billed in arrears |
+
+Calculate CU-hours upstream across all running intervals. Keep fractional quantities and report each interval once, either individually or in a summary. The test uses manual collection in place of automatic payment.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Neon Launch compute example",
+  "lookup_key": "neon_pricing_example",
+  "description": "the compute line for a single Launch Postgres project in January"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Launch CU-hours**
+
+```json
+{
+  "name": "Launch CU-hours",
+  "lookup_key": "neon_compute_summary_cu_hours",
+  "type": "metered",
+  "meter": {
+    "name": "Launch CU-hours",
+    "event_name": "neon_compute_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "cu_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Launch CU-hours**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_neon_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Launch CU-hours",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_neon_compute_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.106"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_neon_example",
+  "plan_id": "plan_neon_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_neon_compute_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Launch CU-hours**
+
+```json
+{
+  "event_name": "neon_compute_summary",
+  "event_id": "evt_neon_compute_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_neon_example",
+  "properties": {
+    "cu_hours": "125"
+  }
+}
+```
+
+## Worked bill
+
+One compute runs at 0.25 CU for 100 hours, then at 2 CU for 50 hours. It stays suspended for the rest of January. The summary contains (0.25 × 100) + (2 × 50) = 125 CU-hours. The February 1 compute subtotal is 125 × $0.106 = **$13.25**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Launch lists a usage estimate and a unit rate for Postgres projects. [Neon pricing](https://neon.com/pricing).
+- Compute scales with size and running time, with no monthly minimum on Launch. [Neon plans](https://neon.com/docs/introduction/plans).
+- The invoice covers the previous month and arrives on the first. [Neon billing](https://neon.com/docs/introduction/manage-billing).
+
+Pricing checked on 2026-12-21.
+
+## Related guide
+
+[Modal pricing](/cookbooks/pricing-teardowns/modal-pricing)
