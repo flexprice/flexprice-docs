@@ -1,0 +1,89 @@
+---
+title: "Can Flexprice Handle Together AI's Pricing?"
+sidebarTitle: "Together AI Pricing"
+description: "Model Together AI's GLM-5.3 serverless chat in Flexprice"
+---
+
+Together AI prices a reused prompt prefix differently from new input. The standard GLM-5.3 serverless rate is $0.234 per million cached input tokens, compared with $1.26 for uncached input. Both draw from the same organization balance.
+
+<Frame caption="Together AI serverless chat rates from the official site, 2026-12-22. Modeled here: GLM-5.3 serverless chat.">
+  <img src="/images/pricing-teardowns/togetherai/togetherai-2026-12-22.png" alt="Together AI Chat tab listing GLM-5.3 input, cached input and output prices per million tokens" />
+</Frame>
+
+[View the official pricing page](https://www.together.ai/pricing).
+
+This example covers standard GLM-5.3 chat inference across two projects in an existing prepaid organization.
+
+The worked bill excludes US geo-pinned inference, other models, dedicated deployments, contracts, promotions and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Usage-based |
+| Industry | Serverless AI inference |
+| Buyer | Teams sharing inference across projects |
+| Sales motion | Self-serve |
+| Billing mechanics | Organization credits with distinct cached input, uncached input and output rates |
+
+## What Together AI charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| GLM-5.3 input | $1.26 per million uncached and $0.234 per million cached | Subtract cached tokens from total prompt tokens before pricing new input |
+| Output | $3.96 per million tokens | Charge generated tokens separately |
+| Prepayment | Credits never expire. After the first purchase, the standard purchase range is $5 to $50,000 | Share one wallet across projects |
+| Usage invoice | Monthly amount due is zero when credits cover usage | Reconcile consumption against the wallet debit |
+
+## Design takeaways
+
+1. **Partition the prompt once.** Together reports cache hits within prompt usage. Charging the full prompt and adding the cached count again would charge the prefix twice. [Published terms](https://docs.together.ai/docs/inference/chat/prompt-caching).
+2. **Preserve project attribution.** Projects draw from a shared organization balance. Retain each project ID in the usage records so a team can explain a balance change without splitting funds between wallets. [Published terms](https://docs.together.ai/docs/administration/billing).
+
+## How Together AI's pricing maps to Flexprice
+
+| Together AI concept | Flexprice configuration |
+| --- | --- |
+| Funding | Purchased top-up of 2,000 credits |
+| Wallet value | USD 0.01 per credit |
+| Rated usage | Simulated debit of 765 credits |
+
+Use one customer per organization. For each standard GLM-5.3 response, read total prompt tokens and the cached subset from usage. Sum each category across projects and apply the rates below the Chat tab. Simulate one combined debit for the month.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_togetherai_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "0.01",
+  "topup_conversion_rate": "0.01"
+}
+```
+
+Each Flexprice credit represents $0.01 in this example. Calculate usage costs outside the wallet with decimal arithmetic. The manual debit below represents the entire worked example. Check the available balance before debiting because manual debits can take a wallet below zero.
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Purchased**. Enter 2,000 credits. Leave **Expires on** blank. Leave **Invoice the customer** off to simulate an external payment. Use the simulated payment ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 765 credits, add the usage batch ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per usage batch.
+
+## Worked bill
+
+An existing organization tops up **$20.00** from zero. Its two projects use 7 million prompt tokens, including 5 million cached, plus 1 million output tokens. Uncached input costs (7 − 5) × $1.26 = $2.52. Cached input costs 5 × $0.234 = $1.17. Output costs $3.96. Debit $7.65, or 765 credits. The balance falls from 2,000 to 1,235 credits ($12.35), leaving $0.00 due for this usage.
+
+## Pricing sources
+
+- The standard GLM-5.3 chat row shows all three rates per million tokens. [Together AI serverless pricing](https://www.together.ai/pricing).
+- Projects use one organization balance and prepaid credits do not expire. [Together AI billing guide](https://docs.together.ai/docs/administration/billing).
+- Response usage identifies cached prompt tokens. [Together AI prompt caching guide](https://docs.together.ai/docs/inference/chat/prompt-caching).
+
+Pricing checked on 2026-12-22.
+
+## Related guide
+
+[OpenAI pricing](/cookbooks/pricing-teardowns/openai-pricing)

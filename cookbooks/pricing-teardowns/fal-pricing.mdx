@@ -1,0 +1,88 @@
+---
+title: "Can Flexprice Handle fal's Pricing?"
+sidebarTitle: "fal Pricing"
+description: "Model fal's FLUX 3 Max video seconds in Flexprice"
+---
+
+fal charges for the duration of a successfully generated video. At 720p, FLUX 3 Max Text to Video costs $0.17 per output second. A five-second clip costs $0.85 even if the job takes much longer to run.
+
+<Frame caption="fal video model comparison from the official site, 2026-12-22. Modeled here: FLUX 3 Max video seconds.">
+  <img src="/images/pricing-teardowns/fal/fal-2026-12-22.png" alt="fal video models with the FLUX 3 Max Text to Video 720p example and output seconds per dollar" />
+</Frame>
+
+[View the official pricing page](https://fal.ai/pricing).
+
+This example covers a one-time credit purchase and 720p FLUX 3 Max Text to Video outputs at public prices.
+
+The worked bill excludes other resolutions, image inputs, other models, monthly plans, custom compute, discounts and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Usage-based |
+| Industry | Generative video |
+| Buyer | Developers creating videos through an API |
+| Sales motion | Self-serve |
+| Billing mechanics | Purchased credits with a 365-day expiry and per-second output pricing |
+
+## What fal charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Output | $0.17 per successful 720p output second | Sum the duration of completed clips |
+| One-time purchase | $10 to $10,000 with a saved card, capped at $500 for new accounts | Fund a test wallet with $10 |
+| Expiry | Purchased credits expire 365 days after purchase | Set an expiry for each top-up |
+
+## Design takeaways
+
+1. **Record resolution with duration.** The endpoint lists different rates by resolution. A duration-only summary would make a higher-resolution render indistinguishable from a 720p clip. [Published terms](https://fal.ai/pricing).
+2. **Debit after successful generation.** fal charges for successful outputs. Record the output ID with its duration so retrying a completion notification cannot bill the same clip twice. [Published terms](https://fal.ai/docs/documentation/model-apis/pricing).
+
+## How fal's pricing maps to Flexprice
+
+| fal concept | Flexprice configuration |
+| --- | --- |
+| Funding | Purchased top-up of 1,000 credits |
+| Wallet value | USD 0.01 per credit |
+| Rated usage | Simulated debit of 170 credits |
+
+Use the public 720p rate and calculate the debit outside Flexprice. Only include successful output seconds. Keep a purchase reference for each top-up so you can reconcile the expiry of any unused credits.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_fal_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "0.01",
+  "topup_conversion_rate": "0.01"
+}
+```
+
+Each Flexprice credit represents $0.01 in this example. Calculate usage costs outside the wallet with decimal arithmetic. The manual debit below represents the entire worked example. Check the available balance before debiting because manual debits can take a wallet below zero.
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Purchased**. Enter 1,000 credits. Set **Expires on** to 365 days after purchase. Leave **Invoice the customer** off to simulate an external payment. Use the simulated payment ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 170 credits, add the usage batch ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per usage batch.
+
+## Worked bill
+
+Start with **$10.00** in purchased credits. Two successful five-second clips cost 2 × 5 × $0.17 = $1.70. A third request ends in a server error and adds $0.00. Debit 170 credits from 1,000. The remaining 830 credits are worth $8.30.
+
+## Pricing sources
+
+- The 720p Text to Video example prices five seconds at $0.85. [fal model rates](https://fal.ai/pricing).
+- One-time purchases start at $10 and expire 365 days after purchase. [fal credit terms](https://fal.ai/credits-faq.md).
+- Successful output determines the charge for this endpoint. [fal Model API billing](https://fal.ai/docs/documentation/model-apis/pricing).
+
+Pricing checked on 2026-12-22.
+
+## Related guide
+
+[OpenRouter pricing](/cookbooks/pricing-teardowns/openrouter-pricing)

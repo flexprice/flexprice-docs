@@ -1,0 +1,91 @@
+---
+title: "Can Flexprice Handle Retell AI's Pricing?"
+sidebarTitle: "Retell AI Pricing"
+description: "Model Retell AI's Voice Infra usage in Flexprice"
+---
+
+Retell AI quotes a range for a complete voice agent. The platform component alone costs $0.055 per minute, measured by the second. Two calls shorter than a minute each can use less than two minutes of infrastructure.
+
+<Frame caption="Retell AI plan comparison from the official site, 2026-12-22. Modeled here: Voice Infra usage.">
+  <img src="/images/pricing-teardowns/retell-ai/retell-ai-2026-12-22.png" alt="Retell AI Pay as you go voice agent range and Enterprise alternative" />
+</Frame>
+
+<Frame caption="Retell AI voice engine rates from the official site, 2026-12-22. Modeled here: Voice Infra usage.">
+  <img src="/images/pricing-teardowns/retell-ai/retell-ai-rates-2026-12-22.png" alt="Retell Voice Infra rate per minute and Enterprise Stable Server surcharge" />
+</Frame>
+
+[View the official pricing page](https://www.retellai.com/pricing).
+
+This example covers the Voice Infra component of Pay as you go calls in one credit-based workspace after the trial.
+
+The worked bill excludes voices, language models, telephony, subscriptions, add-ons, Enterprise, free trial credits and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Usage-based |
+| Industry | Voice AI |
+| Buyer | Teams building phone agents |
+| Sales motion | Self-serve |
+| Billing mechanics | Workspace credits debited for call duration in seconds |
+
+## What Retell AI charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Voice agent | $0.07 to $0.44 per minute on the plan card | Use the component rate for this example |
+| Voice Infra | $0.055 per minute for the full call, billed per second | Multiply seconds by $0.055 and divide by 60 |
+| Workspace | Purchased credits never expire. Subscription items settle separately at month end | Use one prepaid wallet per workspace |
+
+## Design takeaways
+
+1. **Keep seconds through the calculation.** Retell measures each call to the second. Rounding two 30-second calls up to a minute each would double their infrastructure cost. [Published terms](https://www.retellai.com/pricing).
+2. **Use the workspace as the customer.** Retell keeps independent balances for each workspace. A wallet keyed only by the owner’s login could let one team spend another team’s funds. [Published terms](https://docs.retellai.com/accounts/billing).
+
+## How Retell AI's pricing maps to Flexprice
+
+| Retell AI concept | Flexprice configuration |
+| --- | --- |
+| Funding | Purchased top-up of 2,000 credits |
+| Wallet value | USD 0.01 per credit |
+| Rated usage | Simulated debit of 11 credits |
+
+Use a simulated $20 purchase in an established workspace with zero balance. For this reconciliation exercise, total the infrastructure cost of three completed calls in one debit. Retell deducts live usage in real time. Preserve fractional cents for individual calls.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_retell-ai_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "0.01",
+  "topup_conversion_rate": "0.01"
+}
+```
+
+Each Flexprice credit represents $0.01 in this example. Calculate usage costs outside the wallet with decimal arithmetic. The manual debit below represents the entire worked example. Check the available balance before debiting because manual debits can take a wallet below zero.
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Purchased**. Enter 2,000 credits. Leave **Expires on** blank. Leave **Invoice the customer** off to simulate an external payment. Use the simulated payment ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 11 credits, add the usage batch ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per usage batch.
+
+## Worked bill
+
+The workspace prepays **$20.00** for 2,000 test credits. Three calls last 25, 35 and 60 seconds. The infrastructure charge is (25 + 35 + 60) × $0.055 ÷ 60 = $0.11. Debit 11 credits, leaving 1,989 credits ($19.89) before the other call components.
+
+## Pricing sources
+
+- Voice Infra runs for the full call at a per-minute rate measured in seconds. [Retell AI component pricing](https://www.retellai.com/pricing).
+- Workspace balances fund metered usage in real time and purchased credits never expire. [Retell AI billing guide](https://docs.retellai.com/accounts/billing).
+
+Pricing checked on 2026-12-22.
+
+## Related guide
+
+[Recall.ai pricing](/cookbooks/pricing-teardowns/recallai-pricing)

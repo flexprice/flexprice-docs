@@ -1,0 +1,229 @@
+---
+title: "Can Flexprice Handle TwelveLabs's Pricing?"
+sidebarTitle: "TwelveLabs Pricing"
+description: "Model TwelveLabs's Marengo 3.5 embedding rates in Flexprice"
+---
+
+TwelveLabs prices Marengo 3.5 embeddings by input type. A million video tokens cost $0.26 and a million text tokens cost $0.20. A team indexing footage and embedding search queries needs two counts to check its bill.
+
+<Frame caption="TwelveLabs Pay-as-you-go rates from the official site, 2026-12-22. Modeled here: Marengo 3.5 embedding rates.">
+  <img src="/images/pricing-teardowns/twelvelabs/twelvelabs-2026-12-22.png" alt="TwelveLabs Pay-as-you-go selected with Marengo, Pegasus, Jockey and asset storage rates" />
+</Frame>
+
+[View the official pricing page](https://www.twelvelabs.io/pricing).
+
+This example covers video and text inputs to the Marengo 3.5 Embed API under the new Pay-as-you-go plan.
+
+The worked bill excludes audio, image and document inputs, Pegasus, Jockey, asset storage, subscriptions, legacy plans and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Multimodal embeddings |
+| Buyer | Developers building video search |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly usage in arrears by input type |
+
+## What TwelveLabs charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Video input | $0.260 per million tokens | $0.00000026 per video token |
+| Text input | $0.200 per million tokens | $0.00000020 per text token |
+| Free to Pay-as-you-go | No fee at the switch. Free allowances end immediately | Start both meters on the switch date |
+| Settlement | TwelveLabs bills after each month measured from the switch | Set anniversary billing and collect usage in arrears |
+
+## Design takeaways
+
+1. **Preserve the input type.** Moving a million tokens from video to text reduces the bill by $0.06. A combined token counter would miss the change even if its total were exact. [Published terms](https://www.twelvelabs.io/pricing).
+2. **Split summaries at the switch.** The new billing period starts when the account leaves Free. A daily aggregate that straddles that time could put earlier free traffic on the first invoice. [Published terms](https://docs.twelvelabs.io/docs/get-started/plans-and-billing/manage-your-plan).
+
+## How TwelveLabs's pricing maps to Flexprice
+
+| TwelveLabs concept | Flexprice configuration |
+| --- | --- |
+| Marengo video input | Monthly SUM of `video_tokens`, with $0.00000026 per unit billed in arrears |
+| Marengo text input | Monthly SUM of `text_tokens`, with $0.00000020 per unit billed in arrears |
+
+Assume the switch occurs on January 1 at midnight UTC. Group actual billable token counts by model and input type before sending the two summaries. Keep storage on a separate meter if you extend the example.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "TwelveLabs Marengo 3.5 embedding rates example",
+  "lookup_key": "twelvelabs_pricing_example",
+  "description": "video and text inputs to the Marengo 3.5 Embed API under the new Pay-as-you-go plan"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Marengo video input**
+
+```json
+{
+  "name": "Marengo video input",
+  "lookup_key": "twelvelabs_video_summary_video_tokens",
+  "type": "metered",
+  "meter": {
+    "name": "Marengo video input",
+    "event_name": "twelvelabs_video_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "video_tokens"
+    }
+  }
+}
+```
+
+**Marengo text input**
+
+```json
+{
+  "name": "Marengo text input",
+  "lookup_key": "twelvelabs_text_summary_text_tokens",
+  "type": "metered",
+  "meter": {
+    "name": "Marengo text input",
+    "event_name": "twelvelabs_text_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "text_tokens"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Marengo video input**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_twelvelabs_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Marengo video input",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_twelvelabs_video_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00000026"
+}
+```
+
+**Marengo text input**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_twelvelabs_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Marengo text input",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_twelvelabs_text_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00000020"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_twelvelabs_example",
+  "plan_id": "plan_twelvelabs_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_twelvelabs_video_example",
+    "price_twelvelabs_text_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Marengo video input**
+
+```json
+{
+  "event_name": "twelvelabs_video_summary",
+  "event_id": "evt_twelvelabs_video_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_twelvelabs_example",
+  "properties": {
+    "video_tokens": "12500000"
+  }
+}
+```
+
+**Marengo text input**
+
+```json
+{
+  "event_name": "twelvelabs_text_summary",
+  "event_id": "evt_twelvelabs_text_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_twelvelabs_example",
+  "properties": {
+    "text_tokens": "3000000"
+  }
+}
+```
+
+## Worked bill
+
+The team uses 12,500,000 video tokens and 3,000,000 text tokens in January. Video costs 12.5 × $0.26 = $3.25. Text costs 3 × $0.20 = $0.60. The two lines total **$3.85** after January closes.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The Marengo 3.5 card lists separate rates for each input type. [TwelveLabs pricing](https://www.twelvelabs.io/pricing).
+- Switching from Free starts a monthly period and ends unused Free allowances. [TwelveLabs plan management](https://docs.twelvelabs.io/docs/get-started/plans-and-billing/manage-your-plan).
+
+Pricing checked on 2026-12-22.
+
+## Related guide
+
+[Weaviate pricing](/cookbooks/pricing-teardowns/weaviate-pricing)
