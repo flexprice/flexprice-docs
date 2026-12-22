@@ -105,6 +105,14 @@ If the card issuer requires 3DS authentication, the customer is redirected to th
 
 ---
 
+## Check the saved card
+
+With customer read access, call `GET /v1/customers/{id}/payment-methods?providers=moyasar` using the Flexprice customer ID. The Moyasar entry in `providers` lists cards that Flexprice saved through the checkout webhook.
+
+In `items`, look for `is_default: true` to identify the card autopay uses. The `id` is a Flexprice payment method ID, not the Moyasar token. Use `can_auto_charge` to check autopay eligibility. Moyasar returns `instantly_chargeable: false` even for cards eligible for autopay.
+
+You can list Moyasar cards but can't delete one or change the default through the saved payment methods API. To add a card, create a setup intent.
+
 ## Automatic Invoice Charging
 
 Once a customer has a saved payment method, Flexprice charges it automatically when a new invoice is generated.
@@ -135,6 +143,6 @@ Once a customer has a saved payment method, Flexprice charges it automatically w
 |-------|-------------|------------|
 | Customer completed the card form but invoices are still not being charged automatically | The card save did not complete successfully | Run the setup autopay flow again for the customer |
 | A 1 SAR charge appeared on the customer's card but was not returned | The reversal is processed automatically and typically settles within 1-5 business days depending on the card issuer | No action needed. If it does not settle, contact Moyasar support with the payment reference |
-| Autopay is charging the wrong card | The customer has more than one saved card | Make sure the correct card is set as the default payment method |
+| Autopay is charging the wrong card | The customer has more than one saved card | List the saved cards and check which one has `is_default: true` |
 | A card was saved but automatic charging has stopped working | The Moyasar connection credentials may have changed or the connection is inactive | Go to **Integrations** → **Moyasar** and verify the connection is active. Re-enter credentials if needed |
 | The checkout URL expired before the customer completed the form | The link is valid for 2 hours from the time it was created | Run the setup autopay flow again to generate a new link |

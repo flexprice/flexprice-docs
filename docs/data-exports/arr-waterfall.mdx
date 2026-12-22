@@ -1,0 +1,39 @@
+---
+title: "Recurring Revenue Waterfall"
+description: "Explain changes in annual or monthly recurring revenue by customer or product"
+---
+
+Use the waterfall to see how new business, expansion, contraction, and churn change recurring revenue. For example, a customer who goes from $1,200 to $1,500 in annual recurring revenue (ARR) contributes $300 to expansion.
+
+## Request a report
+
+With analytics read access, send `POST /v1/revenue_reports/arr_waterfall`. This request shows monthly changes in USD and includes the customers behind each movement.
+
+```json
+{
+  "start_date": "2026-01-01",
+  "end_date": "2026-03-31",
+  "currency": "usd",
+  "granularity": "month",
+  "metric": "arr",
+  "include_items": true
+}
+```
+
+Check `status` before interpreting empty results:
+
+* `disabled`: ARR reporting is off for this environment. Contact your operator to enable it.
+* `preparing`: Flexprice hasn't finished processing historical data. Retry later.
+* `ready`: Read `totals` for each period. Check `as_of` for the latest completed calculation run.
+
+## Reconcile a period
+
+Add the signed amounts in `movements` to `opening` to get `closing`. Contraction and churn are negative. Zero movements can be omitted. For example, $10,000 opening plus $300 expansion and −$100 churn closes at $10,200.
+
+Use `items` to trace changes to customers. Page through the results with `limit` and `offset`. To separate changes across products for the same customer, set `classify_by` to `product`. You can narrow the report with `customer_ids`, `plan_ids`, or `product_ids`.
+
+## Change the comparison
+
+* Set `metric` to `mrr` for monthly recurring revenue. Changing `granularity` to `week` or `day` changes the reporting periods, not the metric.
+* Set `discounts` to `excluded` to compare amounts before discounts. The default is `included`.
+* Use the response's `currencies` list to request another currency. Each report shows one currency.

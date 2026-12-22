@@ -1,0 +1,45 @@
+---
+title: "Workflow Definitions"
+description: "Validate and version a sequence of actions through the workflow API"
+---
+
+A workflow definition describes the inputs and ordered steps of a workflow. Saving a definition validates it without running the actions. These endpoints are available only in regions where workflows are enabled.
+
+## Choose an action
+
+With workflow definition read access, call `GET /v1/workflows/actions` to list actions. Use `GET /v1/workflows/actions/find_or_create_customer` to inspect the customer action's `input_schema` and `output_schema`.
+
+## Save a definition
+
+Send `POST /v1/workflows/definitions` with a unique `lookup_key`. You need write access to workflow definitions and to every resource the actions use. This example requires customer write access.
+
+```json
+{
+  "lookup_key": "customer_onboarding",
+  "name": "Customer onboarding",
+  "definition": {
+    "schema_version": 1,
+    "trigger": {"type": "manual"},
+    "inputs": {
+      "external_customer_id": {"type": "string", "required": true}
+    },
+    "steps": [
+      {
+        "id": "customer",
+        "kind": "action",
+        "action": "find_or_create_customer",
+        "inputs": {"external_id": {"$ref": "input.external_customer_id"}}
+      }
+    ]
+  }
+}
+```
+
+Only the `manual` trigger is supported. The `$ref` passes the declared input to the action. A later step can refer to the returned customer ID with `{"$ref": "steps.customer.output.customer_id"}`. Give each step a unique ID and reference only earlier steps.
+
+## Manage versions
+
+* Retrieve the current definition with `GET /v1/workflows/definitions/lookup/customer_onboarding`. Save its `id` and check `current_version`, which starts at `1`.
+* Send `PUT /v1/workflows/definitions/{id}` with `name` and the complete `definition` to make a new version current. Omit `lookup_key`.
+* Compare against the original with `GET /v1/workflows/definitions/{id}/version/1`.
+* Archive the definition with `DELETE /v1/workflows/definitions/{id}`. You can't edit an archived definition.
