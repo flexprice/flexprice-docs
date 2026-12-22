@@ -1,0 +1,91 @@
+---
+title: "Can Flexprice Handle Cerebras's Pricing?"
+sidebarTitle: "Cerebras Pricing"
+description: "Model Cerebras's Developer trial for GPT OSS 120B in Flexprice"
+---
+
+Cerebras gives a new developer $5 of inference credit after payment verification. The number of tokens that balance buys depends on the mix of prompt and generated tokens. GPT OSS 120B output costs more than twice as much per token as input.
+
+<Frame caption="Cerebras tier comparison from the official site, 2026-12-22. Modeled here: Developer trial for GPT OSS 120B.">
+  <img src="/images/pricing-teardowns/cerebras/cerebras-2026-12-22.png" alt="Cerebras Developer and Enterprise tiers with $5 promotion and expiry conditions" />
+</Frame>
+
+<Frame caption="Cerebras Developer rates from the official site, 2026-12-22. Modeled here: Developer trial for GPT OSS 120B.">
+  <img src="/images/pricing-teardowns/cerebras/cerebras-rates-2026-12-22.png" alt="GPT OSS 120B input at $0.35 and output at $0.75 per million tokens alongside other models" />
+</Frame>
+
+[View the official pricing page](https://www.cerebras.ai/pricing).
+
+This example covers one new Developer account using GPT OSS 120B during its trial.
+
+The worked bill excludes cached prompts, other models, purchased credits, Enterprise capacity, training and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Credits; Usage-based |
+| Industry | AI inference |
+| Buyer | Developers evaluating language models |
+| Sales motion | Self-serve |
+| Billing mechanics | One promotional balance with a 30-day expiry and separate input and output rates |
+
+## What Cerebras charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Trial | $5 once, valid for 30 days after activation | Grant 500 free credits worth one cent each |
+| GPT OSS 120B | $0.35 per million input tokens and $0.75 per million output tokens | Calculate the two costs separately before debiting |
+| End of trial | Access pauses on depletion or expiry unless the customer buys credits | Check eligibility in the application before serving requests |
+
+## Design takeaways
+
+1. **Budget for the response.** At Developer rates, one million generated tokens consume $0.40 more than the same number of input tokens. Keep both counts when estimating how many evaluations will fit. [Published terms](https://www.cerebras.ai/pricing).
+2. **Start the clock on verification.** Cerebras grants credits after payment verification. Issuing the grant at registration could shorten the trial for a developer who adds a card days later. [Published terms](https://inference-docs.cerebras.ai/console/account-billing).
+
+## How Cerebras's pricing maps to Flexprice
+
+| Cerebras concept | Flexprice configuration |
+| --- | --- |
+| Funding | Free top-up of 500 credits |
+| Wallet value | USD 0.01 per credit |
+| Rated usage | Simulated debit of 145 credits |
+
+Simulate verification with a single free grant. Use a unique reference per eligible account and check for an existing grant before issuing another. Track usage outside the wallet and debit the combined cost while the grant is valid.
+
+## Configure the prepaid wallet
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+[Create a test customer](/api-reference/customers/create-customer) with `POST /customers` using a unique `external_id`, a name and a test email address. Use test addresses for all invoice recipients. Replace the sample `customer_id` with the returned `id` and create an empty wallet with `POST /wallets`.
+
+```json
+{
+  "customer_id": "cust_cerebras_example",
+  "currency": "usd",
+  "wallet_type": "PRE_PAID",
+  "conversion_rate": "0.01",
+  "topup_conversion_rate": "0.01"
+}
+```
+
+Each Flexprice credit represents $0.01 in this example. Calculate usage costs outside the wallet with decimal arithmetic. The manual debit below represents the entire worked example. Check the available balance before debiting because manual debits can take a wallet below zero.
+
+1. On the test customer's **Wallet** tab, select the wallet you created. Leave automatic top-up off.
+2. Choose [Top up wallet](/docs/wallet/top-up) and select **Free**. Enter 500 credits. Set **Expires on** to 30 days after activation. Use the activation ID as the reference and confirm once.
+3. Verify the balance before simulating consumption. Choose [Debit wallet](/docs/wallet/manual-debit), enter 145 credits, add the usage batch ID to the note and click **Debit**. Check transaction history before retrying either step. For automated debits, use a stable idempotency key per usage batch.
+
+## Worked bill
+
+During the trial, 2 million uncached input tokens cost 2 × $0.35 = $0.70 and 1 million output tokens cost $0.75. Debit $1.45, or 145 credits. That leaves 500 − 145 = 355 credits ($3.55) until expiry. The customer pays **$0.00**.
+
+## Pricing sources
+
+- The Developer tier shows the GPT OSS 120B rates and trial terms. [Cerebras inference pricing](https://www.cerebras.ai/pricing).
+- A verified payment method unlocks the trial without charging the card. [Cerebras account and billing guide](https://inference-docs.cerebras.ai/console/account-billing).
+
+Pricing checked on 2026-12-22.
+
+## Related guide
+
+[OpenRouter pricing](/cookbooks/pricing-teardowns/openrouter-pricing)
