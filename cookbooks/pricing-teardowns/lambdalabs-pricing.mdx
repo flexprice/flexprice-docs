@@ -1,0 +1,174 @@
+---
+title: "Can Flexprice Handle Lambda's Pricing?"
+sidebarTitle: "Lambda Pricing"
+description: "Model Lambda's 8x H100 instance pricing in Flexprice"
+---
+
+Lambda quotes the price of an eight-GPU instance per GPU-hour. Running one NVIDIA HGX H100 instance for 90 minutes uses 12 GPU-hours, even if the training job finishes early.
+
+<Frame caption="Lambda 8X rates from the official site, 2026-12-23. Modeled here: 8x H100 instance pricing.">
+  <img src="/images/pricing-teardowns/lambdalabs/lambdalabs-2026-12-23.png" alt="Lambda Instances table with 8X selected and HGX H100 priced at $4.59 per GPU-hour" />
+</Frame>
+
+[View the official pricing page](https://lambda.com/pricing).
+
+This example covers the 8X configuration of the on-demand NVIDIA HGX H100 with 80 GB per GPU.
+
+The worked bill excludes other GPU types and counts, reserved clusters, persistent filesystems and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | GPU cloud computing |
+| Buyer | Developers renting GPU instances |
+| Sales motion | Self-serve |
+| Billing mechanics | GPU-minutes invoiced weekly in arrears |
+
+## What Lambda charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| HGX H100 80 GB | $4.59 per GPU-hour on the 8X configuration | Divide by 60 for $0.0765 per GPU-minute |
+| Billable interval | After launch and successful health checks until termination, including idle time | Multiply billable instance minutes by eight |
+| Invoice | Weekly for the preceding week | Use a weekly usage price in arrears |
+
+## Design takeaways
+
+1. **Count the GPUs once.** The 8X selector sets the machine size. If the usage feed already reports GPU-minutes, multiplying by eight again would turn one hour on the machine into 64 GPU-hours. [Published terms](https://lambda.com/pricing).
+2. **Use termination as the stop time.** A job can finish while the instance keeps running. Ten minutes of idle time on this configuration add 80 GPU-minutes, or $6.12. [Published terms](https://docs.lambda.com/platform/billing/).
+
+## How Lambda's pricing maps to Flexprice
+
+| Lambda concept | Flexprice configuration |
+| --- | --- |
+| 8X H100 GPU time | Weekly SUM of `gpu_minutes`, with $0.0765 per unit billed in arrears |
+
+Use January 1 through January 7 UTC as an illustrative billing week. Match the actual weekly boundary when reconciling an account. Send only billable minutes for this configuration after multiplying by the GPU count.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Lambda 8x H100 instance pricing example",
+  "lookup_key": "lambdalabs_pricing_example",
+  "description": "the 8X configuration of the on-demand NVIDIA HGX H100 with 80 GB per GPU"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**8X H100 GPU time**
+
+```json
+{
+  "name": "8X H100 GPU time",
+  "lookup_key": "lambdalabs_h100_summary_gpu_minutes",
+  "type": "metered",
+  "meter": {
+    "name": "8X H100 GPU time",
+    "event_name": "lambdalabs_h100_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gpu_minutes"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a one-week test period starting January 1, 2027. If you choose a different week, set both the price and subscription to start at midnight UTC on the first day of the same upcoming week and move the example events inside that week.
+
+**8X H100 GPU time**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_lambdalabs_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "WEEKLY",
+  "billing_period_count": 1,
+  "display_name": "8X H100 GPU time",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_lambdalabs_h100_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.0765"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the eighth day (January 8) to limit the test to one subscription period. If you move the test to another week, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_lambdalabs_example",
+  "plan_id": "plan_lambdalabs_example",
+  "currency": "usd",
+  "billing_period": "WEEKLY",
+  "billing_period_count": 1,
+  "billing_cycle": "anniversary",
+  "include_price_ids": [
+    "price_lambdalabs_h100_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-01-08T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**8X H100 GPU time**
+
+```json
+{
+  "event_name": "lambdalabs_h100_summary",
+  "event_id": "evt_lambdalabs_h100_202701",
+  "timestamp": "2027-01-05T12:00:00Z",
+  "external_customer_id": "account_lambdalabs_example",
+  "properties": {
+    "gpu_minutes": "720"
+  }
+}
+```
+
+## Worked bill
+
+The job runs for 80 minutes after health checks. The instance stays up another 10 minutes before termination. The meter receives (80 + 10) × 8 = 720 GPU-minutes. The weekly charge is 720 × $0.0765 = **$55.08**. The same 12 GPU-hours at $4.59 each give $55.08.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The self-serve 8X table quotes a price per GPU-hour. [Lambda instance rates](https://lambda.com/pricing).
+- Lambda meters running instances in one-minute increments and invoices the previous week. [Lambda billing guide](https://docs.lambda.com/platform/billing/).
+- The Instances tab shows instance costs for reconciliation. [Lambda usage guide](https://docs.lambda.com/products/instances/viewing-instance-usage/).
+
+Pricing checked on 2026-12-23.
+
+## Related guide
+
+[Modal pricing](/cookbooks/pricing-teardowns/modal-pricing)

@@ -1,0 +1,235 @@
+---
+title: "Can Flexprice Handle Fly.io's Pricing?"
+sidebarTitle: "Fly.io Pricing"
+description: "Model Fly.io's Developer internet egress in Flexprice"
+---
+
+Fly.io charges different rates for data sent to the public internet depending on where it leaves the network. On the Developer plan, sending 100 GB from Asia Pacific costs as much as sending 200 GB from North America.
+
+<Frame caption="Fly.io plan comparison from the official site, 2026-12-23. Modeled here: Developer internet egress.">
+  <img src="/images/pricing-teardowns/flyio/flyio-2026-12-23.png" alt="Fly.io Free, Developer, Team and Enterprise cards showing Developer at $0 a month plus usage" />
+</Frame>
+
+<Frame caption="Fly.io Machines rates from the official site, 2026-12-23. Modeled here: Developer internet egress.">
+  <img src="/images/pricing-teardowns/flyio/flyio-rates-2026-12-23.png" alt="Fly.io storage and network table with regional egress rates next to Machine compute prices" />
+</Frame>
+
+[View the official pricing page](https://fly.io/pricing/).
+
+This example covers public internet egress from North America and Asia Pacific for one Developer organization with no credits or mid-month charges.
+
+The worked bill excludes other regions and plans, private traffic, compute, storage, paid support, IP addresses and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Application hosting |
+| Buyer | Developers deploying applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly outbound GB by origin region |
+
+## What Fly.io charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Developer | $0 monthly fee plus usage, no minimum spend | Use usage prices only |
+| Outbound internet data | North America $0.02 per GB and Asia Pacific $0.04 per GB | Keep two regional totals |
+| Inbound data | Free | Omit incoming bytes |
+| Settlement | Monthly per organization, with threshold charges for some accounts | Assume no threshold payments during the month |
+
+## Design takeaways
+
+1. **Preserve the sending region.** Moving 100 GB of outbound traffic from North America to Asia Pacific adds $2 even with unchanged total traffic. Keep the origin on every transfer record. [Published terms](https://docs.fly.io/about/pricing).
+2. **Separate payments from traffic.** Fly.io deducts earlier threshold payments from the month-end balance. If you add this behavior, reconcile those payments after pricing all traffic for the period. [Published terms](https://docs.fly.io/about/billing).
+
+## How Fly.io's pricing maps to Flexprice
+
+| Fly.io concept | Flexprice configuration |
+| --- | --- |
+| North America internet egress | Monthly SUM of `na_gb`, with $0.02 per unit billed in arrears |
+| Asia Pacific internet egress | Monthly SUM of `apac_gb`, with $0.04 per unit billed in arrears |
+
+Use one customer for the organization. Route outbound internet GB by source region before sending the summaries. This example assumes an organization created before December 9, 2026 with no threshold charges.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Fly.io Developer internet egress example",
+  "lookup_key": "flyio_pricing_example",
+  "description": "public internet egress from North America and Asia Pacific for one Developer organization with no credits or mid-month charges"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**North America internet egress**
+
+```json
+{
+  "name": "North America internet egress",
+  "lookup_key": "flyio_na_summary_na_gb",
+  "type": "metered",
+  "meter": {
+    "name": "North America internet egress",
+    "event_name": "flyio_na_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "na_gb"
+    }
+  }
+}
+```
+
+**Asia Pacific internet egress**
+
+```json
+{
+  "name": "Asia Pacific internet egress",
+  "lookup_key": "flyio_apac_summary_apac_gb",
+  "type": "metered",
+  "meter": {
+    "name": "Asia Pacific internet egress",
+    "event_name": "flyio_apac_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "apac_gb"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**North America internet egress**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_flyio_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "North America internet egress",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_flyio_na_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.02"
+}
+```
+
+**Asia Pacific internet egress**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_flyio_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Asia Pacific internet egress",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_flyio_apac_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.04"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_flyio_example",
+  "plan_id": "plan_flyio_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_flyio_na_example",
+    "price_flyio_apac_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**North America internet egress**
+
+```json
+{
+  "event_name": "flyio_na_summary",
+  "event_id": "evt_flyio_na_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_flyio_example",
+  "properties": {
+    "na_gb": "200"
+  }
+}
+```
+
+**Asia Pacific internet egress**
+
+```json
+{
+  "event_name": "flyio_apac_summary",
+  "event_id": "evt_flyio_apac_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_flyio_example",
+  "properties": {
+    "apac_gb": "100"
+  }
+}
+```
+
+## Worked bill
+
+In January, 200 GB sent from North America costs 200 × $0.02 = $4.00. Another 100 GB from Asia Pacific costs 100 × $0.04 = $4.00. The organization also receives 50 GB for free. Its two egress lines total **$8.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The Developer plan has no minimum spend and lists regional egress prices. [Fly.io pricing](https://fly.io/pricing/).
+- Monthly organization bills reflect any earlier threshold payments. [Fly.io billing guide](https://docs.fly.io/about/billing).
+- Internet traffic has regional outbound rates and free inbound transfer. [Fly.io resource pricing](https://docs.fly.io/about/pricing).
+- Developer enrollment is available directly through the pricing page. [Fly.io plan signup](https://fly.io/pricing/?view=full).
+
+Pricing checked on 2026-12-23.
+
+## Related guide
+
+[Railway pricing](/cookbooks/pricing-teardowns/railway-pricing)

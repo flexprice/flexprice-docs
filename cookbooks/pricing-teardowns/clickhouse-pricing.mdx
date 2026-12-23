@@ -1,0 +1,175 @@
+---
+title: "Can Flexprice Handle ClickHouse's Pricing?"
+sidebarTitle: "ClickHouse Pricing"
+description: "Model ClickHouse's Scale compute on AWS in Flexprice"
+---
+
+ClickHouse Cloud measures compute by the minute and publishes a price per compute-unit-hour. For Scale in AWS Northern Virginia, the card displays $0.2985. The regional price list gives $0.29846, a difference of two cents over 500 compute-unit-hours.
+
+<Frame caption="ClickHouse AWS rates from the official site, 2026-12-23. Modeled here: Scale compute on AWS.">
+  <img src="/images/pricing-teardowns/clickhouse/clickhouse-2026-12-23.png" alt="ClickHouse Basic, Scale and Enterprise cards for AWS Northern Virginia with compute and storage rates" />
+</Frame>
+
+[View the official pricing page](https://clickhouse.com/pricing).
+
+This example covers direct pay-as-you-go Scale compute in AWS us-east-1 after the trial, on a first-of-month billing cycle.
+
+The worked bill excludes Basic, Enterprise, other regions, storage, backups, data transfer, ClickPipes, marketplace contracts, credits and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Cloud analytics databases |
+| Buyer | Teams running production analytics |
+| Sales motion | Self-serve |
+| Billing mechanics | Compute-unit-hours billed monthly in arrears |
+
+## What ClickHouse charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Compute unit | 8 GiB RAM and 2 vCPUs, metered per minute | Accumulate unit-minutes across replicas |
+| AWS us-east-1 Scale | $0.29846 per compute-unit-hour in the regional table | Use the full published precision |
+| Direct payment | Monthly in arrears by card | Use a monthly usage price and simulate collection manually |
+
+## Design takeaways
+
+1. **Keep the regional price precision.** The card rounds to four decimal places. At 500 unit-hours the displayed rate gives $149.25. Storing all five decimals keeps the example consistent with the regional list. [Published terms](https://clickhouse.com/pricing.md).
+2. **Count capacity over time.** Autoscaling changes the number of compute units during a run. Measuring only elapsed time would price a larger replica at the same amount as a smaller one. [Published terms](https://clickhouse.com/pricing).
+
+## How ClickHouse's pricing maps to Flexprice
+
+| ClickHouse concept | Flexprice configuration |
+| --- | --- |
+| Scale compute in AWS us-east-1 | Monthly SUM of `compute_unit_hours`, with $0.29846 per unit billed in arrears |
+
+For each minute, add the compute units across running replicas. Sum these values for the period and divide by 60 once. The example uses a whole number of unit-hours. Preserve fractional hours for other workloads and keep each provider, tier and region separate.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "ClickHouse Scale compute on AWS example",
+  "lookup_key": "clickhouse_pricing_example",
+  "description": "direct pay-as-you-go Scale compute in AWS us-east-1 after the trial, on a first-of-month billing cycle"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Scale compute in AWS us-east-1**
+
+```json
+{
+  "name": "Scale compute in AWS us-east-1",
+  "lookup_key": "clickhouse_scale_summary_compute_unit_hours",
+  "type": "metered",
+  "meter": {
+    "name": "Scale compute in AWS us-east-1",
+    "event_name": "clickhouse_scale_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "compute_unit_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Scale compute in AWS us-east-1**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_clickhouse_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Scale compute in AWS us-east-1",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_clickhouse_scale_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.29846"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_clickhouse_example",
+  "plan_id": "plan_clickhouse_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_clickhouse_scale_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Scale compute in AWS us-east-1**
+
+```json
+{
+  "event_name": "clickhouse_scale_summary",
+  "event_id": "evt_clickhouse_scale_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_clickhouse_example",
+  "properties": {
+    "compute_unit_hours": "500"
+  }
+}
+```
+
+## Worked bill
+
+The service consumes 24,000 unit-minutes before a scale change and 6,000 afterward. That gives (24,000 + 6,000) ÷ 60 = 500 compute-unit-hours. At the regional rate the January estimate is 500 × $0.29846 = **$149.23**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The card rounds the hourly rate and the FAQ defines a compute unit. [ClickHouse pricing and FAQ](https://clickhouse.com/pricing).
+- The AWS us-east-1 Scale row shows five decimal places. [ClickHouse regional rate table](https://clickhouse.com/pricing.md).
+- Direct card usage settles monthly in arrears for the completed period. [ClickHouse payment terms](https://clickhouse.com/docs/products/cloud/reference/billing/billing-compliance).
+- Self-service customers can pay monthly by card. [ClickHouse billing overview](https://clickhouse.com/docs/products/cloud/reference/billing/billing-overview).
+
+Pricing checked on 2026-12-23.
+
+## Related guide
+
+[Neon pricing](/cookbooks/pricing-teardowns/neon-pricing)
