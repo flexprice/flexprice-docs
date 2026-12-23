@@ -42,9 +42,9 @@ A create request names the customer, the plan, and which of the plan's prices to
 
 Flexprice bills only a subscription's line items, and creation copies only some of the plan's prices into them. Without `include_price_ids`, a plan price is copied when:
 
-- its currency matches the subscription's `currency`,
-- its `billing_period` equals the subscription's, or it's a one-time price, and
-- it hasn't ended.
+* its currency matches the subscription's `currency`,
+* both `billing_period` and `billing_period_count` match the subscription, or the price is one-time, and
+* it hasn't ended.
 
 Every other price is skipped without an error. Only when no price matches does the request fail, with a `400`.
 
@@ -52,7 +52,11 @@ Every other price is skipped without an error. Only when no price matches does t
   A plan that bills usage monthly and a platform fee annually, subscribed with `"billing_period": "ANNUAL"`, gets the fee and drops the monthly usage price, so that usage is never billed.
 </Warning>
 
-To attach a price on a shorter cadence, such as a `MONTHLY` usage price on a `QUARTERLY` subscription, list every price to attach in `include_price_ids`. Flexprice then attaches only the listed prices, and rejects the request if one isn't on the plan, isn't in the subscription's currency, or has a cadence that neither equals nor divides the subscription's. Check what was attached with [Get subscription (V2)](/api-reference/subscriptions/get-subscription-v2) and `expand=subscription_line_items`.
+To choose prices yourself, send `include_price_ids`. List each price ID once, including any one-time fees. Flexprice attaches only the listed prices. Send `[]` to skip all plan prices and keep any extra `line_items` you supply.
+
+Each ID must be nonempty and identify an unexpired price on the plan in the subscription's currency. Recurring prices must match the subscription's billing interval or, for month-based intervals, divide it evenly or be a whole multiple of it. For example, a quarterly subscription can include monthly usage and an annual fee, but not a fee billed every two months.
+
+The console can show a charge with the same billing period but a different count as included. Check the saved line items with [Get subscription (V2)](/api-reference/subscriptions/get-subscription-v2) and `expand=subscription_line_items`.
 
 ## Choosing a subscription start date
 

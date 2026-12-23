@@ -81,6 +81,25 @@ When you change your subscription plan, Flexprice:
 3. **Creates a new subscription** with the target plan
 4. **Generates an invoice** with credits and charges
 
+### Choosing Prices for a Swap in Place
+
+To keep the subscription ID, preview the swap with `POST /subscriptions/{id}/change/v2/preview`, then send the same body to `POST /subscriptions/{id}/change/v2/execute`. For example, to switch a quarterly subscription at renewal, replace the example IDs with the target plan and its prices:
+
+```json
+{
+  "target_plan_id": "plan_pro",
+  "change_at": "end_of_period",
+  "proration_behavior": "none",
+  "include_price_ids": ["price_monthly_usage", "price_annual_fee"]
+}
+```
+
+Omit `include_price_ids` to use prices in the subscription's currency that match both its billing period and period count, plus one-time prices in that currency. Send `[]` for no target plan prices. A list selects only those prices, following the [same rules as subscription creation](/docs/core-concepts/subscriptions#attaching-plan-prices-to-a-subscription).
+
+A listed price must not end on or before the switch. Flexprice checks the list again at renewal. If a listed price has since expired, the scheduled change fails.
+
+Flexprice compares annualized recurring charges, including quantities, to set `change_type`. A higher total is an `upgrade`, a lower one is a `downgrade`, and equal totals are `lateral`. For example, switching from $100 monthly to $1,200 annually is lateral. One-time fees and prorated credits or charges don't affect the label.
+
 ### What Happens to Addons
 
-Because this plan change cancels the old subscription, its [addons](/docs/product-catalogue/addons/overview) are cancelled with it and are not carried to the new subscription; re-attach them after the change. The swap-in-place plan change (`POST /subscriptions/{id}/change/v2/execute`, with a matching `/change/v2/preview`) instead keeps addon associations by default: its `entity_policies.addons` object sets a `default_behaviour` of `carry` or `drop`, with per-association overrides. Dropped addons end at the change, and are credited for unused time only when the change uses `proration_behavior: "create_prorations"` or `billing_period_behaviour: "anchor_at_effect"`.
+Because the cancel-and-recreate plan change cancels the old subscription, its [addons](/docs/product-catalogue/addons/overview) are cancelled with it and are not carried to the new subscription; re-attach them after the change. The swap-in-place plan change (`POST /subscriptions/{id}/change/v2/execute`, with a matching `/change/v2/preview`) instead keeps addon associations by default: its `entity_policies.addons` object sets a `default_behaviour` of `carry` or `drop`, with per-association overrides. Dropped addons end at the change, and are credited for unused time only when the change uses `proration_behavior: "create_prorations"` or `billing_period_behaviour: "anchor_at_effect"`.
