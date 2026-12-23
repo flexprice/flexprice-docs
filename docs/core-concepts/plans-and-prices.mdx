@@ -4,7 +4,7 @@ sidebarTitle: "Pricing Best Practices"
 description: "How a plan carries prices, entitlements, and credit grants to subscriptions, and how to set up and change prices so each subscription bills correctly"
 ---
 
-A plan is the template you create subscriptions from. Its prices charge for the metered features you defined and for fixed fees, and a new subscription copies the plan's matching prices into its own line items. A price set up wrong bills nothing, blocks subscription creation, or leaves existing subscribers on an old rate.
+A plan is the template you create subscriptions from. Its prices charge for the metered features you defined and for fixed fees, and by default a new subscription copies the plan's matching prices into its own line items. A price set up wrong bills nothing, blocks subscription creation, or leaves existing subscribers on an old rate.
 
 <Info>
   Create a plan with [Create plan](/api-reference/plans/create-plan), then add prices with [Create price](/api-reference/prices/create-price) or [Create prices in bulk](/api-reference/prices/create-prices-in-bulk), with `entity_type` set to `PLAN` and `entity_id` set to the plan's ID. Add entitlements with [Create entitlement](/api-reference/entitlements/create-entitlement). For step-by-step setup, see [Create a Plan](/docs/product-catalogue/plans/create) and [Update a Plan Price](/docs/product-catalogue/plans/update-price).
@@ -20,7 +20,7 @@ A plan holds three kinds of records:
 | **Entitlements** | Grant access to a feature, or a usage allowance | The plan's entitlements, plus those of its addons |
 | **Credit grants** | Add credits to the customer's prepaid wallet | A copy of each grant, unless you pass `credit_grants` when you create the subscription |
 
-Because a subscription copies prices when you create it, changing a plan's price doesn't change what existing subscribers pay. See [Changing a price on a plan with live subscriptions](#changing-a-price-on-a-plan-with-live-subscriptions).
+The subscription's [pricing mode](/docs/core-concepts/subscriptions#choose-a-pricing-mode) determines whether it follows price changes automatically. See [Changing a price on a plan with live subscriptions](#changing-a-price-on-a-plan-with-live-subscriptions).
 
 An addon holds the same three records, but a subscription has exactly one plan. You attach addons when you create the subscription or later with [Add addon to subscription](/api-reference/subscriptions/add-addon-to-subscription). The attach fails unless one of the addon's prices has the subscription's currency and a billing period that equals or divides evenly into the subscription's, or is `ONETIME`.
 
@@ -158,19 +158,21 @@ With `usage_limit: 1000` and 1,500 units used in a billing period, the usage pri
 
 The new price keeps the old one's `type`, `currency`, billing period, `invoice_cadence`, and meter. `effective_from` needs a pricing field in the same request and can't be earlier than the price's `start_date`.
 
-Existing subscriptions keep billing the old price, because their line items still point to it. Subscriptions you create after `effective_from` get only the new price. A subscription created before a future `effective_from` gets line items for both prices, and the old one doesn't end at `effective_from`. Unless you stop creating subscriptions on the plan until that date, update the price at the moment the change takes effect instead of scheduling it.
+Subscriptions with `latest` pricing follow the new rate without a sync. If a published `latest` subscription matches the price, you can't backdate the change.
 
-To move existing subscribers to new usage prices, call [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices). It starts a background workflow over the plan's active, trialing, draft, and incomplete subscriptions that haven't been synced since its last usage price change, and for each one it:
+Existing `manual` subscriptions keep billing the old price, because their line items still point to it. Subscriptions you create after `effective_from` get only the new price. A subscription created before a future `effective_from` gets line items for both prices, and the old one doesn't end at `effective_from`. Unless you stop creating subscriptions on the plan until that date, update the price at the moment the change takes effect instead of scheduling it.
 
-- adds a line item for each usage price the subscription is missing that matches its currency, billing period, and billing period count, unless you overrode that price on the subscription, and
-- ends each line item whose plan price has ended, at that price's end date.
+To move `manual` subscriptions to new usage prices, call [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices). It starts a background workflow over the plan's active, trialing, draft, and incomplete subscriptions that haven't been synced since its last usage price change, and for each one it:
+
+* adds a line item for each missing usage price that matches the subscription's currency, billing period, and billing period count, unless you overrode that price on the subscription, and
+* ends each open usage line item whose plan price has ended, at that price's end date.
 
 You can run the sync as soon as you schedule a change: the old line item then ends at `effective_from`, and the new one starts there. [Get subscription (V2)](/api-reference/subscriptions/get-subscription-v2) returns `plan_prices_out_of_sync: true` until the sync reaches a subscription.
 
 <Warning>
-  The sync adds usage prices only, but it ends the line item of any plan price that has ended, fixed prices included. After you change a fixed price, a subscription loses the old fixed charge the next time a sync processes it and never gets the new one. The sync skips subscriptions that already have the plan's latest usage prices, so this can happen in a later sync, after a usage price changes. Before you sync, move each active subscriber to the new fixed amount with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item), and give it the same `effective_from` as the price change: it defaults to now, which would start the new amount early. A line item updated that way points to a price of its own, which the sync leaves alone.
+  Sync leaves fixed charges unchanged. To move a `manual` subscription to a new fixed fee, use [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item). Set `effective_from` to the date the fee should change. It defaults to now.
 
-  Updating an existing line item requires an active subscription. [Create subscription line item](/api-reference/subscriptions/create-subscription-line-item) also accepts drafts, but neither operation accepts trialing or incomplete subscriptions. When moving an active subscriber to the new amount, look at its old fixed line item. With no `end_date`, update it. If a sync has set an `end_date`, even a future one, create a line item for the new price instead, with `start_date` at that `end_date` and the old line item's `quantity`: an update copies the end date onto the new version, so the new amount would stop on the same day. To leave existing subscribers on the old amount altogether, give new customers a clone of the plan with the new fixed price instead of changing the price in place.
+  Updating an existing line item requires an active subscription. [Create subscription line item](/api-reference/subscriptions/create-subscription-line-item) also accepts drafts, but neither operation accepts trialing or incomplete subscriptions. When moving an active subscriber to the new amount, look at its old fixed line item. With no `end_date`, update it. If the line item has an `end_date`, even a future one, create a line item for the new price instead, with `start_date` at that `end_date` and the old line item's `quantity`: an update copies the end date onto the new version, so the new amount would stop on the same day.
 </Warning>
 
 <CardGroup cols={2}>

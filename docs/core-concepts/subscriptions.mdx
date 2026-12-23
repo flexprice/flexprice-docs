@@ -4,7 +4,7 @@ sidebarTitle: "Subscription Best Practices"
 description: "How a Flexprice subscription picks up a plan's prices, which usage it bills, and how to change or cancel it without losing or double-billing revenue"
 ---
 
-A subscription puts one [customer](/docs/core-concepts/customers) on one [plan](/docs/core-concepts/plans-and-prices) from a start date. It copies some of the plan's prices into its own line items, bills the customer's usage against them, and closes each billing period with an [invoice](/docs/core-concepts/invoices). Set up badly, it leaves a price off, so that usage is never billed, or bills usage that another of the customer's subscriptions already bills.
+A subscription puts one [customer](/docs/core-concepts/customers) on one [plan](/docs/core-concepts/plans-and-prices) from a start date. It bills usage at the applicable rates and closes each billing period with an [invoice](/docs/core-concepts/invoices). Set up badly, it leaves a price off, so that usage is never billed, or bills usage that another of the customer's subscriptions already bills.
 
 <Info>
   Create subscriptions with [Create subscription](/api-reference/subscriptions/create-subscription), move them to another plan with [Execute a plan change (v2, swap in place)](/api-reference/subscriptions/execute-a-plan-change-v2-swap-in-place), and end them with [Cancel subscription](/api-reference/subscriptions/cancel-subscription). For walkthroughs and every option, see [Create a Subscription](/docs/subscriptions/customers-create-subscription).
@@ -38,9 +38,29 @@ A create request names the customer, the plan, and which of the plan's prices to
 
   Leave it out to inherit the trial set on the plan's recurring fixed prices, send `0` for no trial, or send a number of days. The trial starts at `start_date`, and the subscription is `trialing` until it ends. See [Trialing](/docs/subscriptions/workflows/trialing).
 
+## Choose a pricing mode
+
+Set `pricing_mode` when you send `POST /v1/subscriptions`. The dashboard creates subscriptions with the default mode.
+
+* **`manual` (default)**: The subscription keeps its own line items. Choose this for negotiated rates, seat quantities, specific prices, or mixed billing periods. Existing subscriptions keep this behavior.
+* **`latest`**: The subscription follows published plan prices without a sync. Its line items are read-only. Recurring prices must match the currency, billing period, and period count. A one-time fixed fee only needs to match the currency and be in effect at signup.
+
+### When a new rate applies with latest pricing
+
+| Charge | When the rate changes |
+| --- | --- |
+| Fixed in advance | At the next billing period. A $100 April fee stays $100 if you raise it to $160 on April 16. The May fee is $160. |
+| Fixed in arrears | At the effective time with `create_prorations`. With `none`, the opening rate applies for the whole period. |
+| Recurring usage in arrears | Events before the change use the old rate. Events at or after the change use the new rate. Each rate has its own tiers and package rounding. |
+| One-time fee | A fee added after signup doesn't apply to that subscription. |
+
+Use `manual` if you need trials, add-ons, phases, commitments, line item coupons, markups, monetary entitlement grants, inheritance, grouped invoicing, or automatic invoice thresholds. Plan changes, pauses, and changes to proration also require `manual`. Use `manual` for drafts outside checkout or for checkout with a future start or a fixed end date. To bill in advance for a future start, use `manual` or wait until service starts to create the subscription.
+
+When you search with `POST /v1/subscriptions/lineitems/search`, limit the search to 500 matching `latest` subscriptions. If you exceed the limit, split `subscription_ids` into smaller batches. Reducing the page size doesn't narrow the search.
+
 ## Attaching plan prices to a subscription
 
-Flexprice bills only a subscription's line items, and creation copies only some of the plan's prices into them. Without `include_price_ids`, a plan price is copied when:
+In `manual` mode, creation copies matching prices into line items. Without `include_price_ids`, a plan price is copied when:
 
 - its currency matches the subscription's `currency`,
 - its `billing_period` equals the subscription's, or it's a one-time price, and
@@ -136,17 +156,17 @@ A new subscription's status depends on `collection_method` and `payment_behavior
 
 ## Changing the plan or prices of a live subscription
 
-Two endpoints move a subscription to another plan. Both require `proration_behavior` (`create_prorations` or `none`) and accept `change_at` (`immediate`, the default, or `end_of_period`). Preview the change first with the matching preview endpoint.
+Two endpoints move a `manual` subscription to another plan. Both require `proration_behavior` (`create_prorations` or `none`) and accept `change_at` (`immediate`, the default, or `end_of_period`). Preview the change first with the matching preview endpoint.
 
 - [Execute a plan change (v2, swap in place)](/api-reference/subscriptions/execute-a-plan-change-v2-swap-in-place) keeps the subscription and its ID, and swaps the plan's line items. It takes `active` or `trialing` standalone subscriptions without phases or a pending cancellation.
 - [Execute subscription plan change](/api-reference/subscriptions/execute-subscription-plan-change) cancels the subscription, invoices its accrued usage, and creates a new subscription with a new ID. Neither `override_line_items` nor addons carry over, so reapply them.
 
 Both plan changes keep the subscription's usage markup and apply it to the new plan's usage rates.
 
-Existing subscriptions keep the line items they were created with. When you change the amount of a plan price, they keep billing the old price until you run [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices), which adds the plan's new usage prices and ends line items whose price has ended. See [Changing a price on a plan with live subscriptions](/docs/core-concepts/plans-and-prices#changing-a-price-on-a-plan-with-live-subscriptions).
+For `manual` subscriptions, [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices) adds matching usage prices and ends open usage charges whose plan price has ended. Subscriptions with `latest` pricing follow the plan without this step.
 
 <Warning>
-  The sync never adds a fixed price, but it ends fixed line items whose price has ended, so a subscription it processes loses a fixed fee you changed on the plan. Move existing subscribers to the new fee with [Update subscription line item](/api-reference/subscriptions/update-subscription-line-item) before you sync.
+  Sync doesn't replace fixed fees. To change a `manual` subscription's fixed fee, [update its line item](/api-reference/subscriptions/update-subscription-line-item).
 </Warning>
 
 ## Cancelling a subscription without losing unbilled usage
