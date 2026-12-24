@@ -1,0 +1,186 @@
+---
+title: "Can Flexprice Handle New Relic's Pricing?"
+sidebarTitle: "New Relic Pricing"
+description: "Model New Relic's Standard data ingest in Flexprice"
+---
+
+New Relic includes 100 GB of data ingest per month. On Standard with original data ingest, a team that sends 135 GB pays for 35 GB. The data line comes to $14.
+
+<Frame caption="New Relic edition comparison from the official site, 2026-12-24. Modeled here: Standard data ingest.">
+  <img src="/images/pricing-teardowns/newrelic/newrelic-2026-12-24.png" alt="New Relic Free, Standard, Pro and Enterprise editions and included capabilities" />
+</Frame>
+
+<Frame caption="New Relic price components from the official site, 2026-12-24. Modeled here: Standard data ingest.">
+  <img src="/images/pricing-teardowns/newrelic/newrelic-rates-2026-12-24.png" alt="New Relic data ingest at $0.40 per GB over 100 GB alongside user and compute charges" />
+</Frame>
+
+[View the official pricing page](https://newrelic.com/pricing).
+
+This example covers original data ingest for a Standard pay-as-you-go organization at the public USD rate.
+
+The worked bill excludes user fees, Data Plus, advanced compute, extra retention, commitments, discounts and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Observability |
+| Buyer | Small engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly ingest allowance with overage in arrears |
+
+## What New Relic charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Original data ingest | First 100 GB each month included | Set the first slab to $0 |
+| Standard overage | $0.40 per additional GB | Apply the price to incremental GB |
+| Pay As You Go | Excess usage billed in arrears on the next month’s first business day | Use a monthly arrears price |
+
+## Design takeaways
+
+1. **Apply the allowance once.** Combine the organization’s ingest before applying the free slab. Giving each of two services its own 100 GB would erase the charge in the example below. [Published terms](https://newrelic.com/pricing).
+2. **Separate ingest from access.** The price page lists user types independently. Keep user counts out of the GB meter so removing a seat leaves previously ingested data intact. [Published terms](https://newrelic.com/pricing).
+
+## How New Relic's pricing maps to Flexprice
+
+| New Relic concept | Flexprice configuration |
+| --- | --- |
+| Original data ingest | Monthly SUM of `ingested_gb`, with 100 included units, then $0.40 per unit billed in arrears |
+
+Send the full measured GB before the free allowance. Flexprice applies the allowance through the first slab. Schedule finalization separately if you need the first business day.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "New Relic Standard data ingest example",
+  "lookup_key": "newrelic_pricing_example",
+  "description": "original data ingest for a Standard pay-as-you-go organization at the public USD rate"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Original data ingest**
+
+```json
+{
+  "name": "Original data ingest",
+  "lookup_key": "newrelic_ingest_summary_ingested_gb",
+  "type": "metered",
+  "meter": {
+    "name": "Original data ingest",
+    "event_name": "newrelic_ingest_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "ingested_gb"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Original data ingest**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_newrelic_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Original data ingest",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_newrelic_ingest_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 100,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.40"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_newrelic_example",
+  "plan_id": "plan_newrelic_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_newrelic_ingest_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Original data ingest**
+
+```json
+{
+  "event_name": "newrelic_ingest_summary",
+  "event_id": "evt_newrelic_ingest_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_newrelic_example",
+  "properties": {
+    "ingested_gb": "135"
+  }
+}
+```
+
+## Worked bill
+
+One service ingests 80 GB and another ingests 55 GB. The total is 135 GB. January’s data charge is 100 × $0 + 35 × $0.40 = **$14.00**. At exactly 100 GB the charge is $0. At 101 GB it is $0.40.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Standard lists original ingest at $0.40 per GB beyond 100 GB and supports card upgrades. [New Relic pricing](https://newrelic.com/pricing).
+- Pay As You Go bills excess usage on the first business day of the next month. [New Relic usage plan](https://docs.newrelic.com/docs/licenses/license-information/usage-plans/new-relic-usage-plan/).
+
+Pricing checked on 2026-12-24.
+
+## Related guide
+
+[Grafana pricing](/cookbooks/pricing-teardowns/grafana-pricing)

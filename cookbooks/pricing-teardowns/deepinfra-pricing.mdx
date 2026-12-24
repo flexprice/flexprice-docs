@@ -1,0 +1,284 @@
+---
+title: "Can Flexprice Handle DeepInfra's Pricing?"
+sidebarTitle: "DeepInfra Pricing"
+description: "Model DeepInfra's DeepSeek-V3.2 token rates in Flexprice"
+---
+
+DeepInfra lists three token prices for DeepSeek-V3.2. One million cached input tokens cost $0.13, half the regular input price. Output tokens cost $0.38 per million.
+
+<Frame caption="DeepInfra DeepSeek rates from the official site, 2026-12-24. Modeled here: DeepSeek-V3.2 token rates.">
+  <img src="/images/pricing-teardowns/deepinfra/deepinfra-2026-12-24.png" alt="DeepInfra DeepSeek family table showing regular input, cached input and output prices per million tokens" />
+</Frame>
+
+[View the official pricing page](https://deepinfra.com/pricing).
+
+This example covers DeepSeek-V3.2 inference for an enterprise customer with monthly invoicing and an order that uses the published rates.
+
+The worked bill excludes other model versions, dedicated GPUs, custom discounts, minimum commitments and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | AI inference infrastructure |
+| Buyer | Enterprise machine learning teams |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Monthly invoicing for input, cached input and output tokens |
+
+## What DeepInfra charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Regular input | $0.26 per million tokens | Sum uncached input only |
+| Cached input | $0.13 per million tokens | Record cache hits separately |
+| Output | $0.38 per million tokens | Sum generated tokens |
+| Enterprise invoice | Monthly for services performed, payable within seven days of receipt under the cited terms | Charge in arrears and check payment terms separately |
+
+## Design takeaways
+
+1. **Reconcile input before rating.** If a prompt total includes cache hits, subtract those hits before pricing regular input. Counting a million hits in both categories adds $0.26 to the bill. [Published terms](https://deepinfra.com/pricing).
+2. **Pin the model version.** The table prices V3.1 output at $0.95 per million and V3.2 output at $0.38. Route each version to its own meters so a model switch preserves earlier charges. [Published terms](https://deepinfra.com/pricing).
+
+## How DeepInfra's pricing maps to Flexprice
+
+| DeepInfra concept | Flexprice configuration |
+| --- | --- |
+| DeepSeek V3.2 regular input | Monthly SUM of `input_millions`, with $0.26 per unit billed in arrears |
+| DeepSeek V3.2 cached input | Monthly SUM of `cached_millions`, with $0.13 per unit billed in arrears |
+| DeepSeek V3.2 output | Monthly SUM of `output_millions`, with $0.38 per unit billed in arrears |
+
+Divide each token count by 1,000,000 before sending it. Keep fractional values for smaller batches. The three summaries cover the same account and model. Configure payment deadlines separately according to the order.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "DeepInfra DeepSeek-V3.2 token rates example",
+  "lookup_key": "deepinfra_pricing_example",
+  "description": "DeepSeek-V3.2 inference for an enterprise customer with monthly invoicing and an order that uses the published rates"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**DeepSeek V3.2 regular input**
+
+```json
+{
+  "name": "DeepSeek V3.2 regular input",
+  "lookup_key": "deepinfra_input_summary_input_millions",
+  "type": "metered",
+  "meter": {
+    "name": "DeepSeek V3.2 regular input",
+    "event_name": "deepinfra_input_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "input_millions"
+    }
+  }
+}
+```
+
+**DeepSeek V3.2 cached input**
+
+```json
+{
+  "name": "DeepSeek V3.2 cached input",
+  "lookup_key": "deepinfra_cached_summary_cached_millions",
+  "type": "metered",
+  "meter": {
+    "name": "DeepSeek V3.2 cached input",
+    "event_name": "deepinfra_cached_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "cached_millions"
+    }
+  }
+}
+```
+
+**DeepSeek V3.2 output**
+
+```json
+{
+  "name": "DeepSeek V3.2 output",
+  "lookup_key": "deepinfra_output_summary_output_millions",
+  "type": "metered",
+  "meter": {
+    "name": "DeepSeek V3.2 output",
+    "event_name": "deepinfra_output_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "output_millions"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**DeepSeek V3.2 regular input**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_deepinfra_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "DeepSeek V3.2 regular input",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_deepinfra_input_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.26"
+}
+```
+
+**DeepSeek V3.2 cached input**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_deepinfra_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "DeepSeek V3.2 cached input",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_deepinfra_cached_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.13"
+}
+```
+
+**DeepSeek V3.2 output**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_deepinfra_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "DeepSeek V3.2 output",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_deepinfra_output_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.38"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_deepinfra_example",
+  "plan_id": "plan_deepinfra_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_deepinfra_input_example",
+    "price_deepinfra_cached_example",
+    "price_deepinfra_output_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**DeepSeek V3.2 regular input**
+
+```json
+{
+  "event_name": "deepinfra_input_summary",
+  "event_id": "evt_deepinfra_input_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_deepinfra_example",
+  "properties": {
+    "input_millions": "2"
+  }
+}
+```
+
+**DeepSeek V3.2 cached input**
+
+```json
+{
+  "event_name": "deepinfra_cached_summary",
+  "event_id": "evt_deepinfra_cached_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_deepinfra_example",
+  "properties": {
+    "cached_millions": "1"
+  }
+}
+```
+
+**DeepSeek V3.2 output**
+
+```json
+{
+  "event_name": "deepinfra_output_summary",
+  "event_id": "evt_deepinfra_output_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_deepinfra_example",
+  "properties": {
+    "output_millions": "1"
+  }
+}
+```
+
+## Worked bill
+
+Three million input tokens include one million cache hits. Regular input costs 2 × $0.26 = $0.52. Cached input costs 1 × $0.13 = $0.13. One million output tokens cost $0.38. January’s invoice totals $0.52 + $0.13 + $0.38 = **$1.03**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The DeepSeek-V3.2 row lists three rates and enterprise teams can request invoicing. [DeepInfra pricing](https://deepinfra.com/pricing).
+- The billing clause specifies monthly invoicing for services performed and payment within seven days of receipt. [DeepInfra terms](https://deepinfra.com/terms).
+
+Pricing checked on 2026-12-24.
+
+## Related guide
+
+[OpenAI pricing](/cookbooks/pricing-teardowns/openai-pricing)
