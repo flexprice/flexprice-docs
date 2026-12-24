@@ -1,0 +1,57 @@
+name: Flexprice changelog to Slack
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/changelog.mdx]
+  workflow_dispatch:
+    inputs:
+      post_to_slack:
+        description: Send the latest entry to the channel configured in Slack
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check for a merged pull request
+        id: pull_request
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          merge_commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at != null and .base.ref == "main") | .merge_commit_sha')
+          if grep -Fxq -- "$GITHUB_SHA" <<< "$merge_commits"; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping a push that did not merge a pull request."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch' || steps.pull_request.outputs.merged == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preview or send the announcement
+        if: github.event_name == 'workflow_dispatch' || steps.pull_request.outputs.merged == 'true'
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
+          POST_TO_SLACK: ${{ github.event_name == 'push' || inputs.post_to_slack }}
+          SLACK_WORKFLOW_WEBHOOK_URL: ${{ secrets.SLACK_WORKFLOW_WEBHOOK_URL }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--previous-ref "$PREVIOUS_SHA")
+          fi
+          if [[ "$POST_TO_SLACK" == true ]]; then
+            args+=(--post)
+          fi
+          python3 .github/scripts/slack_changelog.py "${args[@]}"
