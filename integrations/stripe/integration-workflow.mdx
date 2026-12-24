@@ -57,11 +57,18 @@ Subscribe your Stripe webhook endpoint to these events whatever your sync settin
 
 | Event                           | What Flexprice does with it                                                              |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `checkout.session.completed`    | Marks the Flexprice payment behind a Stripe Checkout session as paid                     |
+| `checkout.session.completed`    | Marks the Flexprice payment behind a Stripe Checkout session as paid, once Stripe reports the session `paid`. A session still `unpaid` stays pending |
+| `checkout.session.async_payment_succeeded` | Marks the payment paid when a delayed payment method, such as a bank debit, clears after checkout |
 | `customer.created`              | Creates the customer in Flexprice. If the Stripe customer's metadata already names a Flexprice customer (`flexprice_customer_id` or `flexprice_lookup_key`), it uses that customer instead |
 | `payment_intent.succeeded`      | A payment made directly in Stripe is recorded only when Invoices sync is on and it pays a Stripe invoice that Flexprice synced. All other payments are skipped |
 | `payment_intent.payment_failed` | Marks the Flexprice payment as failed                                                    |
 | `setup_intent.succeeded`        | Saves the card as the customer's default payment method when the setup intent asks for it |
+
+<Warning>
+  Without `checkout.session.async_payment_succeeded`, payments made with a delayed payment method stay pending in Flexprice after Stripe collects the money.
+</Warning>
+
+To check an existing endpoint, open **Developers → Webhooks** in the Stripe Dashboard, select the Flexprice endpoint, and confirm `checkout.session.async_payment_succeeded` is among the events it listens to. With the Stripe CLI, `stripe webhook_endpoints retrieve <endpoint_id>` lists them under `enabled_events`, where `*` means all events.
 
 ### Webhook Events for Sync Settings
 

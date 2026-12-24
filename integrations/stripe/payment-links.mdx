@@ -37,7 +37,9 @@ graph TD
     J --> K[Customer opens payment page]
     K --> L{Payment page type?}
     L -->|Checkout Session| M{Payment successful?}
-    M -->|Yes| N[checkout.session.completed; Payment SUCCEEDED]
+    M -->|Yes| N[checkout.session.completed with payment_status paid; Payment SUCCEEDED]
+    M -->|Delayed method| N1[checkout.session.completed with payment_status unpaid; Payment stays PENDING]
+    N1 --> N2[checkout.session.async_payment_succeeded; Payment SUCCEEDED]
     M -->|Declined| O[payment_intent.payment_failed with payment ID]
     O --> P[Record attempt only; keep Checkout payment open]
     P --> Q[Retry same Checkout link]
@@ -66,7 +68,7 @@ PENDING → VOIDED  (invoice voided while the link is unpaid)
 | `INITIATED` | Payment record created, payment page not yet ready | Initial payment creation |
 | `PENDING` | Payment page created: Stripe Checkout Session or eligible synced invoice page | Successful Stripe API call |
 | `PROCESSING` | Payment is being processed | Temporary status during updates |
-| `SUCCEEDED` | Payment completed through Checkout or a synced Stripe invoice page | `checkout.session.completed`, or invoice payment reconciliation |
+| `SUCCEEDED` | Payment completed through Checkout or a synced Stripe invoice page | `checkout.session.completed` with `payment_status` `paid`, `checkout.session.async_payment_succeeded`, or invoice payment reconciliation |
 | `REFUNDED` | Payment was refunded | Manual refund processing |
 | `VOIDED` | Unpaid link closed because its invoice was voided; the Stripe checkout session is expired | Voiding the invoice |
 
@@ -215,6 +217,8 @@ When a payment is completed, Stripe sends a `checkout.session.completed` webhook
   }
 }
 ```
+
+Flexprice settles the payment only when the session's `status` is `complete` and its `payment_status` is `paid`, or `no_payment_required` when a discount covers the whole amount. With a delayed payment method, such as a bank debit, the session completes as `unpaid`. The payment stays `PENDING` until Stripe sends `checkout.session.async_payment_succeeded`, so the webhook endpoint must listen to that event too.
 
 ### Webhook Processing Flow
 
