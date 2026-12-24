@@ -1,0 +1,175 @@
+---
+title: "Can Flexprice Handle Crusoe's Pricing?"
+sidebarTitle: "Crusoe Pricing"
+description: "Model Crusoe's H100 on-demand GPU runtime in Flexprice"
+---
+
+Crusoe lists on-demand GPU prices by the hour and measures running virtual machines by the second. An NVIDIA H100 at $4.50 per GPU-hour costs $0.00125 per running GPU-second.
+
+<Frame caption="Crusoe on-demand prices from the official site, 2026-12-23. Modeled here: H100 on-demand GPU runtime.">
+  <img src="/images/pricing-teardowns/crusoe/crusoe-2026-12-23.png" alt="Crusoe GPU instance table showing the 80 GB HGX H100 at $4.50 per GPU-hour" />
+</Frame>
+
+[View the official pricing page](https://www.crusoe.ai/cloud/pricing).
+
+This example covers on-demand H100 80 GB HGX compute on Crusoe Cloud with available quota.
+
+The worked bill excludes other GPU types, spot and reserved capacity, operating system disks, storage, networking, credits, managed inference and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Cloud GPU computing |
+| Buyer | Teams managing virtual machines |
+| Sales motion | Self-serve |
+| Billing mechanics | Running GPU-seconds billed at an hourly rate |
+
+## What Crusoe charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| H100 80 GB HGX | $4.50 per GPU-hour | Divide by 3,600 for the per-second price |
+| Running state | Per-second compute charges include lifecycle scripts while running | Sum running seconds times allocated GPUs |
+| Stopped state | Compute stops accruing while the OS disk can still incur charges | Exclude disk costs from this meter |
+
+## Design takeaways
+
+1. **Measure the VM lifecycle.** A job timer misses startup and shutdown scripts that run while the VM is billable. Derive the interval from VM state changes and save the job ID for reconciliation. [Published terms](https://docs.crusoe.ai/compute/virtual-machines/overview/).
+2. **Keep disk usage independent.** A stopped VM can have zero GPU-seconds while its disk still costs money. Give persistent resources a separate meter if you extend this example. [Published terms](https://docs.crusoe.ai/compute/virtual-machines/overview/).
+
+## How Crusoe's pricing maps to Flexprice
+
+| Crusoe concept | Flexprice configuration |
+| --- | --- |
+| H100 on-demand runtime | Monthly SUM of `gpu_seconds`, with $0.00125 per unit billed in arrears |
+
+Calculate GPU-seconds separately for each running interval and sum only those for on-demand H100s. The example assumes monthly billing in arrears based on the dashboard’s month-end invoice description. Confirm the settlement schedule for your account.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Crusoe H100 on-demand GPU runtime example",
+  "lookup_key": "crusoe_pricing_example",
+  "description": "on-demand H100 80 GB HGX compute on Crusoe Cloud with available quota"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**H100 on-demand runtime**
+
+```json
+{
+  "name": "H100 on-demand runtime",
+  "lookup_key": "crusoe_h100_summary_gpu_seconds",
+  "type": "metered",
+  "meter": {
+    "name": "H100 on-demand runtime",
+    "event_name": "crusoe_h100_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gpu_seconds"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**H100 on-demand runtime**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_crusoe_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "H100 on-demand runtime",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_crusoe_h100_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00125"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_crusoe_example",
+  "plan_id": "plan_crusoe_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_crusoe_h100_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**H100 on-demand runtime**
+
+```json
+{
+  "event_name": "crusoe_h100_summary",
+  "event_id": "evt_crusoe_h100_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_crusoe_example",
+  "properties": {
+    "gpu_seconds": "8000"
+  }
+}
+```
+
+## Worked bill
+
+Across the fleet, jobs account for 7,200 GPU-seconds and lifecycle scripts add 800 GPU-seconds while VMs are running. The January total is 8,000 GPU-seconds. The compute charge is 8,000 × $0.00125 = **$10.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The on-demand table lists the H100 80 GB HGX rate. [Crusoe GPU rates](https://www.crusoe.ai/cloud/pricing).
+- Running time includes lifecycle scripts and stopped machines can still incur disk charges. [Crusoe virtual machine guide](https://docs.crusoe.ai/compute/virtual-machines/overview/).
+- The dashboard separates on-demand and spot costs and describes month-end credit application. [Crusoe billing dashboard](https://docs.crusoe.ai/usage-billing/viewing-billing/).
+- Infrastructure customers can sign up and enable billing with a card. [Crusoe account setup](https://docs.crusoe.ai/create-an-account/index.html).
+
+Pricing checked on 2026-12-23.
+
+## Related guide
+
+[Daytona pricing](/cookbooks/pricing-teardowns/daytona-pricing)

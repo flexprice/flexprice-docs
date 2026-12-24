@@ -1,0 +1,175 @@
+---
+title: "Can Flexprice Handle CoreWeave's Pricing?"
+sidebarTitle: "CoreWeave Pricing"
+description: "Model CoreWeave's on-demand HGX H100 instance rate in Flexprice"
+---
+
+CoreWeave lists three hourly prices on the HGX H100 row. The on-demand column prices a whole eight-GPU instance at $64.56 per hour. A team renting two instances for one hour records two instance-hours.
+
+<Frame caption="CoreWeave GPU instance rates from the official site, 2026-12-23. Modeled here: on-demand HGX H100 instance rate.">
+  <img src="/images/pricing-teardowns/coreweave/coreweave-2026-12-23.png" alt="CoreWeave GPU counts and hourly prices for on-demand, Spot and single-GPU inference" />
+</Frame>
+
+[View the official pricing page](https://www.coreweave.com/pricing).
+
+This example covers standard on-demand NVIDIA HGX H100 usage for an approved organization without reserved capacity.
+
+The worked bill excludes Spot, single-GPU inference, reservations, other hardware, storage, networking, negotiated rates and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | GPU infrastructure |
+| Buyer | Machine learning infrastructure teams |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Monthly settlement of on-demand instance-hours |
+
+## What CoreWeave charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| HGX H100 | Eight GPUs, $64.56 per on-demand instance-hour | Sum hours across instances |
+| Other columns | $22.24 per Spot instance-hour and $8.07 per GPU-hour for eligible inference customers | Keep both outside the on-demand meter |
+| Invoice window | Monthly boundary at 5 PM Eastern on the last day of the month | Assign usage to its export period before summing |
+
+## Design takeaways
+
+1. **Keep the rate type with the hardware.** The same H100 row has three price columns. A meter keyed by GPU model alone could price Spot hours as on-demand hours. [Published terms](https://www.coreweave.com/pricing).
+2. **Apply capacity coverage first.** CoreWeave attributes usage to reserved capacity before on-demand overage. If you add reservations, send only the hours classified as on-demand to this meter. [Published terms](https://docs.coreweave.com/platform/capacity-plans).
+
+## How CoreWeave's pricing maps to Flexprice
+
+| CoreWeave concept | Flexprice configuration |
+| --- | --- |
+| On-demand HGX H100 instances | Monthly SUM of `instance_hours`, with $64.56 per unit billed in arrears |
+
+This test uses a UTC calendar month and three hours in mid-January, safely inside both billing windows. For actual reconciliation, group exported charges by `BillingPeriodStart` and `BillingPeriodEnd` and map each group to its corresponding test period. The UTC cutoff differs from CoreWeave’s cutoff.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "CoreWeave on-demand HGX H100 instance rate example",
+  "lookup_key": "coreweave_pricing_example",
+  "description": "standard on-demand NVIDIA HGX H100 usage for an approved organization without reserved capacity"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**On-demand HGX H100 instances**
+
+```json
+{
+  "name": "On-demand HGX H100 instances",
+  "lookup_key": "coreweave_h100_summary_instance_hours",
+  "type": "metered",
+  "meter": {
+    "name": "On-demand HGX H100 instances",
+    "event_name": "coreweave_h100_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "instance_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**On-demand HGX H100 instances**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_coreweave_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "On-demand HGX H100 instances",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_coreweave_h100_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "64.56"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_coreweave_example",
+  "plan_id": "plan_coreweave_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_coreweave_h100_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**On-demand HGX H100 instances**
+
+```json
+{
+  "event_name": "coreweave_h100_summary",
+  "event_id": "evt_coreweave_h100_202701",
+  "timestamp": "2027-01-16T18:00:00Z",
+  "external_customer_id": "account_coreweave_example",
+  "properties": {
+    "instance_hours": "3"
+  }
+}
+```
+
+## Worked bill
+
+Two instances run together for one hour. One stays up for another hour. That gives 2 × 1 + 1 = 3 instance-hours. The January compute line is 3 × $64.56 = **$193.68**. The eight GPUs in each machine are already included.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The H100 row distinguishes the instance rate from the single-GPU inference rate. [CoreWeave GPU pricing](https://www.coreweave.com/pricing).
+- On-demand charges follow actual use after capacity attribution. [CoreWeave capacity plans](https://docs.coreweave.com/platform/capacity-plans).
+- The monthly invoice boundary falls at 5 PM Eastern on the last day. [CoreWeave billing export](https://docs.coreweave.com/billing/focus-export-api).
+- Sales sends an invitation after organization approval. [CoreWeave account setup](https://docs.coreweave.com/get-started).
+
+Pricing checked on 2026-12-23.
+
+## Related guide
+
+[Modal pricing](/cookbooks/pricing-teardowns/modal-pricing)
