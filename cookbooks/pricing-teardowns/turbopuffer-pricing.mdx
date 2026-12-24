@@ -1,0 +1,204 @@
+---
+title: "Can Flexprice Handle turbopuffer's Pricing?"
+sidebarTitle: "turbopuffer Pricing"
+description: "Model turbopuffer's Launch monthly minimum in Flexprice"
+---
+
+The turbopuffer Launch plan has a $16 monthly minimum. A customer with $12 of database usage pays $16. A customer with $21.50 of usage pays $21.50. The minimum covers the first $16 of usage.
+
+<Frame caption="turbopuffer plan comparison from the official site, 2026-12-24. Modeled here: Launch monthly minimum.">
+  <img src="/images/pricing-teardowns/turbopuffer/turbopuffer-2026-12-24.png" alt="turbopuffer Launch, Scale and Enterprise with the Launch minimum of $16 per month" />
+</Frame>
+
+[View the official pricing page](https://turbopuffer.com/pricing).
+
+This example covers a full Launch month with storage, writes and queries already priced in USD.
+
+The worked bill excludes raw byte calculations, batch and namespace discounts, Scale, Enterprise, negotiated orders and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Vector search databases |
+| Buyer | Developers building search applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly minimum with excess usage and no rollover |
+
+## What turbopuffer charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Launch minimum | $16 per month | Create a $16 monthly charge |
+| Usage above the minimum | Pay for actual usage beyond $16 | Price the first 1,600 cents at zero and each additional cent at $0.01 |
+| Unused commitment | No rollover | Start each month with a fresh slab |
+
+## Design takeaways
+
+1. **Combine the charges before applying the minimum.** Apply a single floor to storage, writes and queries together. Applying it to each category would create three minimums for one account. [Published terms](https://turbopuffer.com/pricing).
+2. **Keep the rate calculation upstream.** Storage, writes and queries have different units and discounts. Price those quantities first and send a single monetary total so the minimum operates on comparable values. [Published terms](https://turbopuffer.com/pricing.md).
+
+## How turbopuffer's pricing maps to Flexprice
+
+| turbopuffer concept | Flexprice configuration |
+| --- | --- |
+| Launch minimum | Fixed monthly price of $16.00 USD in arrears |
+| Rated Launch usage | Monthly SUM of `usage_cents`, with 1,600 included units, then $0.01 per unit billed in arrears |
+
+This example assumes monthly billing in arrears for both lines. The terms give a default 30-day payment window for invoices without electronic payments, subject to the order. Confirm the invoice date separately. Use the full rated amount in cents before applying the minimum. The example uses whole cents.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "turbopuffer Launch monthly minimum example",
+  "lookup_key": "turbopuffer_pricing_example",
+  "description": "a full Launch month with storage, writes and queries already priced in USD"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Rated Launch usage**
+
+```json
+{
+  "name": "Rated Launch usage",
+  "lookup_key": "turbopuffer_spend_summary_usage_cents",
+  "type": "metered",
+  "meter": {
+    "name": "Rated Launch usage",
+    "event_name": "turbopuffer_spend_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "usage_cents"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Launch minimum**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_turbopuffer_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Launch minimum",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "16.00",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Rated Launch usage**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_turbopuffer_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Rated Launch usage",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_turbopuffer_spend_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 1600,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.01"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_turbopuffer_example",
+  "plan_id": "plan_turbopuffer_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_turbopuffer_minimum_example",
+    "price_turbopuffer_spend_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Rated Launch usage**
+
+```json
+{
+  "event_name": "turbopuffer_spend_summary",
+  "event_id": "evt_turbopuffer_spend_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_turbopuffer_example",
+  "properties": {
+    "usage_cents": "2150"
+  }
+}
+```
+
+## Worked bill
+
+January storage costs $8, writes $10 and queries $3.50 after rating. Send 2,150 cents. The first 1,600 cents add $0. The remaining 550 × $0.01 add $5.50. The closing invoice is $16 + $5.50 = **$21.50**. With 1,200 cents or exactly 1,600 cents the bill is $16.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check both the minimum and excess usage on the closing invoice.
+
+## Pricing sources
+
+- Launch has a $16 monthly minimum and unused commitments do not carry forward. [turbopuffer pricing](https://turbopuffer.com/pricing).
+- The database rates distinguish storage, writes and queries. [turbopuffer rate table](https://turbopuffer.com/pricing.md).
+- Section 7 describes payment methods and invoice due dates. [turbopuffer terms of service](https://turbopuffer.com/terms-of-service).
+
+Pricing checked on 2026-12-24.
+
+## Related guide
+
+[Qdrant pricing](/cookbooks/pricing-teardowns/qdrant-pricing)

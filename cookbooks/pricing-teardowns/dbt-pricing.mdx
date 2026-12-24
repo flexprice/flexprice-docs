@@ -1,0 +1,199 @@
+---
+title: "Can Flexprice Handle dbt's Pricing?"
+sidebarTitle: "dbt Pricing"
+description: "Model dbt's Starter seats and model builds in Flexprice"
+---
+
+A five-seat dbt Starter team pays $500 at the beginning of the month. The account gets 15,000 successful model builds across the team. Running a production job more often can exhaust that allowance even when the team size stays the same.
+
+<Frame caption="dbt plan comparison from the official site, 2026-12-24. Modeled here: Starter seats and model builds.">
+  <img src="/images/pricing-teardowns/dbt/dbt-2026-12-24.png" alt="dbt Developer, Starter, Enterprise and Enterprise+ cards with seat prices and build allowances" />
+</Frame>
+
+[View the official pricing page](https://www.getdbt.com/pricing).
+
+This example covers one paid month of Starter for five developer seats and one project within the build allowance.
+
+The worked bill excludes trials, prior balances, seat changes, overage charges, queried metrics, dbt State, Wizard and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Hybrid |
+| Industry | Data transformation |
+| Buyer | Analytics engineers collaborating on a project |
+| Sales motion | Self-serve |
+| Billing mechanics | Seats in advance, excess builds in arrears |
+
+## What dbt charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Developer seats | $100 per user per month, charged upfront | Set the fixed price quantity to five |
+| Model builds | 15,000 per account per month | Grant one pool for the subscription |
+| Additional builds | Billed on the next invoice for the preceding month | Keep this test within the allowance |
+
+## Design takeaways
+
+1. **Keep seats and builds independent.** Scaling the build allowance by the seat count would give this team 75,000 builds. Attach the grant once to the plan and apply the quantity only to the seat price. [Published terms](https://docs.getdbt.com/docs/platform/billing/plans-and-billing).
+2. **Filter before counting.** A job can run both table builds and tests. Count the successful production builds in each job so more tests do not consume the allowance. [Published terms](https://docs.getdbt.com/docs/platform/billing/how-pricing-works).
+
+## How dbt's pricing maps to Flexprice
+
+| dbt concept | Flexprice configuration |
+| --- | --- |
+| Successful model builds | Monthly SUM of `builds` with a 15,000-unit quantity grant |
+| Starter developer seat | Fixed monthly price of $100.00 USD in advance |
+
+Use one test customer for the account. Only send successful production table builds in this example. To bill usage beyond the grant, confirm the applicable excess rate before attaching a usage price.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "dbt Starter seats and model builds example",
+  "lookup_key": "dbt_pricing_example",
+  "description": "one paid month of Starter for five developer seats and one project within the build allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Successful model builds**
+
+```json
+{
+  "name": "Successful model builds",
+  "lookup_key": "dbt_builds_summary_builds",
+  "type": "metered",
+  "meter": {
+    "name": "Successful model builds",
+    "event_name": "dbt_builds_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "builds"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Successful model builds**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_dbt_example",
+  "feature_id": "feat_dbt_builds_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "15000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Starter developer seat**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_dbt_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Starter developer seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "100.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_dbt_example",
+  "plan_id": "plan_dbt_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_dbt_seat_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_dbt_seat_example",
+      "quantity": "5"
+    }
+  ]
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Successful model builds**
+
+```json
+{
+  "event_name": "dbt_builds_summary",
+  "event_id": "evt_dbt_builds_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_dbt_example",
+  "properties": {
+    "builds": "12400"
+  }
+}
+```
+
+## Worked bill
+
+Five seats cost 5 × $100 = **$500.00** on January 1. During January the team completes 12,400 eligible builds and runs 2,000 tests. Only the builds count, leaving 15,000 − 12,400 = 2,600 builds. The team owes $0 for excess builds at close.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Starter lists $100 per user per month and 15,000 successful builds. [dbt pricing](https://www.getdbt.com/pricing).
+- The monthly invoice combines upcoming seats and prior usage. [dbt plans and billing](https://docs.getdbt.com/docs/platform/billing/plans-and-billing).
+- Production tables count while development builds and tests are excluded. [dbt usage definitions](https://docs.getdbt.com/docs/platform/billing/how-pricing-works).
+
+Pricing checked on 2026-12-24.
+
+## Related guide
+
+[Tinybird pricing](/cookbooks/pricing-teardowns/tinybird-pricing)
