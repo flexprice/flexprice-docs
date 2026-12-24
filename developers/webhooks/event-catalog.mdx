@@ -6,7 +6,7 @@ mode: "wide"
 
 Linked event names open their payload documentation. The mandate payload schema is documented on this page. Subscribe to events per endpoint in the dashboard under **Developers > Webhooks**.
 
-Every payload has the same envelope:
+Read `event_type` first. For example, an invoice event includes an `invoice` object:
 
 ```json
 {
@@ -214,6 +214,20 @@ This illustrates one possible payload; optional properties may be absent when un
 | `mandate.bank_account`         | Optional; nested keys `bank`, `ifsc`, `last4`, `account_type`, and `auth_type` are optional.                                                                                                            |
 | `mandate.card`                 | Optional; nested keys `brand`, `last4`, `exp_month`, and `exp_year` are optional.                                                                                                                       |
 | `mandate.upi`                  | Optional; nested key `vpa` is optional.                                                                                                                                                                 |
+
+## Marketplace events
+
+For AWS, GCP, and Azure Marketplace, read fields such as `connection_id` and `subscription_id` directly from the payload. The `marketplace` field identifies the provider, not a nested object.
+
+| Event | Fires when |
+| --- | --- |
+| `marketplace.connection.auth_failed` | The marketplace rejects the credentials for `connection_id`. Check the connection before retrying. |
+| `marketplace.usage_report.succeeded` | The marketplace accepts a scheduled report and Flexprice saves the receipt in `usage_record.syncs`. Skipped records don't trigger this event. |
+| `marketplace.usage_report.failed` | A scheduled reporting attempt fails for a `usage_record`. Check `error.reason` and, when present, `error.provider_error_code`. |
+| `marketplace.usage_flush.completed` | Final reporting after cancellation finishes without a reporting failure. This can happen without a new charge. |
+| `marketplace.usage_flush.failed` | Final reporting fails after retries. Check `error.reason` and any `failed_usage_records`. If Flexprice couldn't identify an agreement, the payload can omit `marketplace`. |
+
+Repeated credential failures for the same connection share an event ID within each three-hour UTC window. Scheduled report failures reuse the ID for the same record, destination, and reason. Don't count notifications to measure retry attempts.
 
 ## Usage ingestion events
 
