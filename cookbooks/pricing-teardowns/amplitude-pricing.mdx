@@ -1,0 +1,193 @@
+---
+title: "Can Flexprice Handle Amplitude's Pricing?"
+sidebarTitle: "Amplitude Pricing"
+description: "Model Amplitude's Free event allowance in Flexprice"
+---
+
+Amplitude Free includes two million events per month. When an app sends a batch of 40,000 events, the account can consume 40,000 units in one request. A request counter would miss most of that usage.
+
+<Frame caption="Amplitude event plans from the official site, 2026-12-24. Modeled here: Free event allowance.">
+  <img src="/images/pricing-teardowns/amplitude/amplitude-2026-12-24.png" alt="Amplitude Free, Plus, Growth and Enterprise with two million events monthly on Free" />
+</Frame>
+
+[View the official pricing page](https://amplitude.com/pricing).
+
+This example covers the event-based Free plan for one organization within its monthly allowance.
+
+The worked bill excludes monthly tracked user plans, Plus overages, session replay, AI feedback, paid upgrades and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Product analytics |
+| Buyer | Individuals starting with analytics |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly event quota at no charge |
+
+## What Amplitude charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free plan | $0 with 2,000,000 events each month | Use a zero-dollar price and a quantity grant |
+| Event volume | Ingested and processed events count, blocked events do not | Send accepted event totals |
+| Reset | First day of each calendar month | Align the grant with the monthly subscription |
+
+## Design takeaways
+
+1. **Count events inside each batch.** Use the accepted event count as a numeric property. Retrying the same summary with a stable ID keeps the meter from counting the batch twice. [Published terms](https://amplitude.com/docs/data/limits-and-quotas).
+2. **Track repeated overages separately.** Amplitude can block a free account after three monthly limit breaches. A monthly grant resets its count, so keep a separate history of months over the limit if you implement that policy. [Published terms](https://amplitude.com/docs/data/limits-and-quotas).
+
+## How Amplitude's pricing maps to Flexprice
+
+| Amplitude concept | Flexprice configuration |
+| --- | --- |
+| Processed events | Monthly SUM of `processed_events` with a 2,000,000-unit quantity grant |
+| Free plan | Fixed monthly price of $0.00 USD in advance |
+
+Check the organization’s event limit before applying the public Free allowance. Use one customer per organization. The example uses a $0 advance price to anchor the grant period and leaves account restrictions to the application.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Amplitude Free event allowance example",
+  "lookup_key": "amplitude_pricing_example",
+  "description": "the event-based Free plan for one organization within its monthly allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Processed events**
+
+```json
+{
+  "name": "Processed events",
+  "lookup_key": "amplitude_events_summary_processed_events",
+  "type": "metered",
+  "meter": {
+    "name": "Processed events",
+    "event_name": "amplitude_events_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "processed_events"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Processed events**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_amplitude_example",
+  "feature_id": "feat_amplitude_events_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "2000000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Free plan**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_amplitude_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free plan",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_amplitude_example",
+  "plan_id": "plan_amplitude_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_amplitude_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Processed events**
+
+```json
+{
+  "event_name": "amplitude_events_summary",
+  "event_id": "evt_amplitude_events_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_amplitude_example",
+  "properties": {
+    "processed_events": "1850000"
+  }
+}
+```
+
+## Worked bill
+
+Of 1,900,000 submitted events in January, 50,000 are blocked before ingestion. All other events are processed. Report 1,850,000 events, leaving 2,000,000 − 1,850,000 = 150,000. The plan costs **$0.00**. Verify the grant balance even if Flexprice skips the zero-value invoice.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining event allowance before the subscription ends.
+
+## Pricing sources
+
+- Free includes two million monthly events without a credit card. [Amplitude pricing](https://amplitude.com/pricing).
+- The organization settings show the current allowance. [Amplitude plans and billing](https://amplitude.com/docs/admin/billing-use/plans-and-billing).
+- Calendar-month usage includes processed events and excludes blocked events. [Amplitude limits and quotas](https://amplitude.com/docs/data/limits-and-quotas).
+
+Pricing checked on 2026-12-24.
+
+## Related guide
+
+[Mixpanel pricing](/cookbooks/pricing-teardowns/mixpanel-pricing)
