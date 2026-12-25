@@ -1,0 +1,138 @@
+---
+title: "Can Flexprice Handle Dialpad's Pricing?"
+sidebarTitle: "Dialpad Pricing"
+description: "Model Dialpad's annual Connect Standard seats in Flexprice"
+---
+
+Dialpad displays Connect Standard at $15 per user per month when you select annual billing in USD. A team buying four seats for the year commits to $720. Use the annual cost of one seat as the price and the number of licenses as the quantity.
+
+<Frame caption="Dialpad Connect plans with Annual and USD selected from the official site, 2026-12-25. Modeled here: annual Connect Standard seats.">
+  <img src="/images/pricing-teardowns/dialpad/dialpad-2026-12-25.png" alt="Dialpad Connect Standard at $15 and Pro at $25 per user per month on annual billing, alongside Enterprise" />
+</Frame>
+
+[View the official pricing page](https://www.dialpad.com/pricing/).
+
+This example covers four Connect Standard licenses for a full paid year at the displayed US dollar rate.
+
+The worked bill excludes trial days, midterm adjustments, porting fees, calling credits, regional variations and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Per-seat |
+| Industry | Business communications |
+| Buyer | Small teams using calls and meetings |
+| Sales motion | Self-serve |
+| Billing mechanics | Annual licenses charged in advance |
+
+## What Dialpad charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Connect Standard | $15 per user per month on Annual | Multiply by 12 to get $180 per license per year |
+| Subscription fee | Invoiced in advance | Create one annual fixed price |
+| Mid-cycle upgrades | Proration can apply | Start at the paid term boundary |
+
+## Design takeaways
+
+1. **Convert the price before setting quantity.** A $15 annual price would collect only $60 for four users. Set the annual amount to $180 so the invoice quantity still matches the license count. [Published terms](https://www.dialpad.com/pricing/).
+2. **Separate calling credits from licenses.** The invoicing terms put calling credit recharges in arrears. If you add those charges later, give them a separate price so they do not inherit the advance schedule. [Published terms](https://www.dialpad.com/legal/msaterms/).
+
+## How Dialpad's pricing maps to Flexprice
+
+| Dialpad concept | Flexprice configuration |
+| --- | --- |
+| Standard annual license | Fixed annual price of $180.00 USD in advance |
+
+Use one customer for the team. Set the quantity on the fixed price in the subscription override. Replace the price ID in both the selection and the override with the same returned ID.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Dialpad annual Connect Standard seats example",
+  "lookup_key": "dialpad_pricing_example",
+  "description": "four Connect Standard licenses for a full paid year at the displayed US dollar rate"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full 2027 test year. If you choose a different year, set both the price and subscription to start at midnight UTC on the first day of the same upcoming year.
+
+**Standard annual license**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_dialpad_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Standard annual license",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "180.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following year to limit the test to one subscription period. If you move the test to another year, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_dialpad_example",
+  "plan_id": "plan_dialpad_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_dialpad_license_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2028-01-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_dialpad_license_example",
+      "quantity": "4"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Each seat costs 12 × $15 = $180 for 2027. Four seats cost 4 × $180 = **$720.00** on the opening invoice. The subscription ends on January 1, 2028 before another annual term begins.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- The Connect tab shows Standard at $15 per user per month with Annual selected. [Dialpad pricing](https://www.dialpad.com/pricing/).
+- Section 3.3 specifies advance billing for subscription services. [Dialpad payment terms](https://www.dialpad.com/legal/msaterms/).
+- Yearly billing covers twelve months and mid-cycle changes can involve proration. [Dialpad billing FAQs](https://help.dialpad.com/hc/en-us/articles/54925748191259-Dialpad-Billing-FAQs).
+
+Pricing checked on 2026-12-25.
+
+## Related guide
+
+[Zoom pricing](/cookbooks/pricing-teardowns/zoom-pricing)

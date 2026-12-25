@@ -1,0 +1,188 @@
+---
+title: "Can Flexprice Handle Alchemy's Pricing?"
+sidebarTitle: "Alchemy Pricing"
+description: "Model Alchemy's Pay as You Go compute units in Flexprice"
+---
+
+Alchemy charges for the compute units consumed by API calls. The first 300 million units in a month cost $0.50 per million. The next million costs $0.45. Only the units above the threshold get the lower rate.
+
+<Frame caption="Alchemy plans from the official site, 2026-12-25. Modeled here: Pay as You Go compute units.">
+  <img src="/images/pricing-teardowns/alchemy/alchemy-2026-12-25.png" alt="Alchemy Free, Pay as You Go and Enterprise cards with compute and throughput allowances" />
+</Frame>
+
+<Frame caption="Alchemy detailed pricing for Free, Pay as You Go and Enterprise, left to right from the official site, 2026-12-25. Modeled here: Pay as You Go compute units.">
+  <img src="/images/pricing-teardowns/alchemy/alchemy-rates-2026-12-25.png" alt="Alchemy compute rates in the middle plan column show $0.50 per million and $0.45 above 300 million" />
+</Frame>
+
+[View the official pricing page](https://www.alchemy.com/pricing).
+
+This example covers a full Pay as You Go month for an account whose next payment threshold is $200, with no prior balance.
+
+The worked bill excludes throughput add-ons, gas sponsorship, specialized services, verification holds and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based; Tiered pricing |
+| Industry | Blockchain infrastructure |
+| Buyer | Developers building Web3 applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Graduated compute rates and threshold payments |
+
+## What Alchemy charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Pay as You Go | No subscription fee or Free plan allowance | Start charging at the first unit |
+| First 300 million CUs | $0.50 per million | Set the first slab boundary at 300 million-unit blocks |
+| Above 300 million CUs | $0.45 per additional million | Use an open-ended second slab |
+| Collection | Threshold payments, then month-end remainder | Choose a month below the next payment threshold |
+
+## Design takeaways
+
+1. **Preserve the higher rate on the first slab.** Applying $0.45 to the entire month would undercharge the first 300 million units by $15. Use graduated slabs so earlier usage keeps its original rate. [Published terms](https://support.alchemy.com/articles/2300474614-understanding-alchemy-s-pay-as-you-go-billing-model).
+2. **Keep the payment threshold separate.** The payment threshold can increase after successful payments. A change in collection timing should leave the 300 million CU price boundary intact. [Published terms](https://support.alchemy.com/articles/5572341085-how-does-alchemy-bill-me-for-my-usage).
+
+## How Alchemy's pricing maps to Flexprice
+
+| Alchemy concept | Flexprice configuration |
+| --- | --- |
+| Compute units in millions | Monthly SUM of `cu_millions`, with the first 300 units at $0.50 each and further units at $0.45 each billed in arrears |
+
+Sum actual compute units (CUs) and divide by 1,000,000 before reporting usage. Preserve fractions for smaller batches. A value of 350 represents 350 million CUs. The monthly arrears example assumes no interim payments.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Alchemy Pay as You Go compute units example",
+  "lookup_key": "alchemy_pricing_example",
+  "description": "a full Pay as You Go month for an account whose next payment threshold is $200, with no prior balance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Compute units in millions**
+
+```json
+{
+  "name": "Compute units in millions",
+  "lookup_key": "alchemy_compute_summary_cu_millions",
+  "type": "metered",
+  "meter": {
+    "name": "Compute units in millions",
+    "event_name": "alchemy_compute_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "cu_millions"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Compute units in millions**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_alchemy_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Compute units in millions",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_alchemy_compute_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 300,
+      "unit_amount": "0.50"
+    },
+    {
+      "unit_amount": "0.45"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_alchemy_example",
+  "plan_id": "plan_alchemy_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_alchemy_compute_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Compute units in millions**
+
+```json
+{
+  "event_name": "alchemy_compute_summary",
+  "event_id": "evt_alchemy_compute_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_alchemy_example",
+  "properties": {
+    "cu_millions": "350"
+  }
+}
+```
+
+## Worked bill
+
+For 350 million CUs, the first 300 million cost 300 × $0.50 = $150. The remaining 50 million cost 50 × $0.45 = $22.50. January closes at **$172.50**, below the assumed $200 payment threshold. At 301 million CUs the charge would be $150.45.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The detailed table shows Free, Pay as You Go and Enterprise rates in that order. [Alchemy pricing](https://www.alchemy.com/pricing).
+- Paid usage starts with the first compute unit and the lower rate applies above 300 million. [Alchemy Pay as You Go guide](https://support.alchemy.com/articles/2300474614-understanding-alchemy-s-pay-as-you-go-billing-model).
+- Payments can occur during the month and remaining usage is billed at month end. [Alchemy payment thresholds](https://support.alchemy.com/articles/5572341085-how-does-alchemy-bill-me-for-my-usage).
+
+Pricing checked on 2026-12-25.
+
+## Related guide
+
+[Cloudflare pricing](/cookbooks/pricing-teardowns/cloudflare-pricing)
