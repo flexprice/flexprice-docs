@@ -105,3 +105,30 @@ curl --request POST \
 
 💡 Outcome:
 Every API call is counted and attributed to the customer, with overages billed at the correct rate. You can also filter by endpoint to charge differently for high-compute calls.
+
+**Peak and Off-Peak Pricing**
+
+Serving a request can cost more at busy hours. To charge for that, create two features on the same event and give each a filter expression for its hours. You don't need to send the hour as a property.
+
+```bash
+curl --request POST \
+  --url https://api.cloud.flexprice.io/v1/features \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <your_api_key>' \
+  --data '{
+  "name": "API Calls (Peak)",
+  "type": "metered",
+  "meter": {
+    "name": "API Calls (Peak)",
+    "event_name": "api_calls",
+    "aggregation": {
+      "type": "COUNT"
+    },
+    "filter_expression": "event.hour >= 14 && event.hour < 22",
+    "reset_usage": "BILLING_PERIOD"
+  }
+}'
+```
+
+💡 Outcome:
+This feature counts only the calls made from 14:00 to 22:00 UTC. A second feature with the expression `!(event.hour >= 14 && event.hour < 22)` counts the rest, and each has its own price on the plan. See [Peak and Off-Peak Pricing](/cookbooks/billing-recipes/peak-off-peak-pricing) for the full setup and more examples.
