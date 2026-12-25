@@ -1,0 +1,192 @@
+---
+title: "Can Flexprice Handle Mux's Pricing?"
+sidebarTitle: "Mux Pricing"
+description: "Model Mux's Free video delivery minutes in Flexprice"
+---
+
+A viewer who watches five minutes of a ten-minute video consumes five delivery minutes in this example. Mux gives Free accounts 100,000 monthly minutes for delivery. Track those minutes separately from the number of videos in the library.
+
+<Frame caption="Mux video plans from the official site, 2026-12-25. Modeled here: Free video delivery minutes.">
+  <img src="/images/pricing-teardowns/mux/mux-2026-12-25.png" alt="Mux Free, Pay as you go and Pre-pay cards showing monthly delivery allowances and credit options" />
+</Frame>
+
+[View the official pricing page](https://www.mux.com/pricing).
+
+This example covers one month of on-demand delivery on Free, with five stored videos and no usage beyond the allowance.
+
+The worked bill excludes live streams, paid plans, input and storage pricing, Mux Robots usage and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Video infrastructure |
+| Buyer | Developers building video apps |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly delivery allowance with a separate video limit |
+
+## What Mux charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free delivery | 100,000 minutes per month | Sum delivered minutes for the account |
+| Library | Up to 10 videos stored on Free | Check the current inventory at upload |
+| Pay as you go | 100,000 minutes before credits and a $20 monthly usage credit | Leave the paid credit out of Free |
+
+## Design takeaways
+
+1. **Track the library as a current count.** Deleting a video opens a storage slot. It should leave past delivery intact. Check the library size independently of the monthly delivery meter. [Published terms](https://www.mux.com/pricing).
+2. **Keep the units visible.** Free also includes 100,000 monthly Mux Robots units. Even though the numbers match, debiting those units for playback would reduce the budget for AI workflows. [Published terms](https://www.mux.com/pricing).
+
+## How Mux's pricing maps to Flexprice
+
+| Mux concept | Flexprice configuration |
+| --- | --- |
+| Delivery minutes | Monthly SUM of `minutes` with a 100,000-unit quantity grant |
+| Free video | Fixed monthly price of $0.00 USD in advance |
+
+Use measured delivery minutes from your video pipeline. Check remaining capacity before allowing additional playback in this test. The grant tracks consumption while your application controls access.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Mux Free video delivery minutes example",
+  "lookup_key": "mux_pricing_example",
+  "description": "one month of on-demand delivery on Free, with five stored videos and no usage beyond the allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Delivery minutes**
+
+```json
+{
+  "name": "Delivery minutes",
+  "lookup_key": "mux_delivery_summary_minutes",
+  "type": "metered",
+  "meter": {
+    "name": "Delivery minutes",
+    "event_name": "mux_delivery_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "minutes"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Delivery minutes**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mux_example",
+  "feature_id": "feat_mux_delivery_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "100000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Free video**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mux_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free video",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_mux_example",
+  "plan_id": "plan_mux_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_mux_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Delivery minutes**
+
+```json
+{
+  "event_name": "mux_delivery_summary",
+  "event_id": "evt_mux_delivery_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_mux_example",
+  "properties": {
+    "minutes": "90000"
+  }
+}
+```
+
+## Worked bill
+
+Assume 15,000 plays each deliver six minutes. That totals 90,000 minutes. The account has 100,000 − 90,000 = 10,000 minutes left and owes **$0.00** for delivery. Verify the balance even if Flexprice skips a zero-value invoice.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends.
+
+## Pricing sources
+
+- Free includes 100,000 delivery minutes each month and up to ten stored videos. [Mux pricing](https://www.mux.com/pricing).
+- Mux distinguishes input, storage and delivery. [Mux pricing overview](https://www.mux.com/docs/pricing/overview).
+
+Pricing checked on 2026-12-25.
+
+## Related guide
+
+[LiveKit pricing](/cookbooks/pricing-teardowns/livekit-pricing)

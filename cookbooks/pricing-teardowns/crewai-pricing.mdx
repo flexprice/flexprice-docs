@@ -1,0 +1,191 @@
+---
+title: "Can Flexprice Handle CrewAI's Pricing?"
+sidebarTitle: "CrewAI Pricing"
+description: "Model CrewAI's Basic workflow execution limits in Flexprice"
+---
+
+CrewAI Basic includes 50 workflow executions per month for free. Its comparison table also sets the maximum at 50. The next run needs an access decision because Basic has no paid overage rate.
+
+<Frame caption="CrewAI plans from the official site, 2026-12-25. Modeled here: Basic workflow execution limits.">
+  <img src="/images/pricing-teardowns/crewai/crewai-2026-12-25.png" alt="CrewAI Basic with 50 free monthly workflow executions and Enterprise with custom terms" />
+</Frame>
+
+[View the official pricing page](https://crewai.com/pricing).
+
+This example covers a single Basic workspace using its monthly workflow allowance.
+
+The worked bill excludes Enterprise quotes, deployment costs, external model fees, retries and failed runs and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | AI workflow automation |
+| Buyer | Developers building agent workflows |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly execution cap on Free |
+
+## What CrewAI charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic | 50 included workflow executions per month | Grant 50 executions |
+| Maximum | 50 on Basic | Check capacity before starting the next workflow |
+| Enterprise | Custom limits and flexible overage | Require negotiated terms for paid excess usage |
+
+## Design takeaways
+
+1. **Count the workflow once.** A workflow can involve multiple agents. Use the workflow execution ID to deduplicate incoming activity so adding an agent does not consume another execution. [Published terms](https://crewai.com/pricing).
+2. **Reserve capacity before dispatch.** When two requests compete for the final execution, reserve the last slot atomically in your application. Waiting for the usage event to process could let both requests start. [Published terms](https://crewai.com/pricing).
+
+## How CrewAI's pricing maps to Flexprice
+
+| CrewAI concept | Flexprice configuration |
+| --- | --- |
+| Workflow executions | Monthly SUM of `executions` with a 50-unit quantity grant |
+| Basic Free | Fixed monthly price of $0.00 USD in advance |
+
+Send one summary for the test. In production, keep a reservation counter per workspace and period and reconcile it against reported usage. An event records consumption after admission.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "CrewAI Basic workflow execution limits example",
+  "lookup_key": "crewai_pricing_example",
+  "description": "a single Basic workspace using its monthly workflow allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Workflow executions**
+
+```json
+{
+  "name": "Workflow executions",
+  "lookup_key": "crewai_runs_summary_executions",
+  "type": "metered",
+  "meter": {
+    "name": "Workflow executions",
+    "event_name": "crewai_runs_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "executions"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Workflow executions**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_crewai_example",
+  "feature_id": "feat_crewai_runs_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "50",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Basic Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_crewai_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Basic Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_crewai_example",
+  "plan_id": "plan_crewai_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_crewai_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Workflow executions**
+
+```json
+{
+  "event_name": "crewai_runs_summary",
+  "event_id": "evt_crewai_runs_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_crewai_example",
+  "properties": {
+    "executions": "50"
+  }
+}
+```
+
+## Worked bill
+
+Two automations run 32 and 18 times. The total is 32 + 18 = 50 executions, leaving zero available and **$0.00** due. In this test, hold request 51 until capacity renews and send no event for the held request. Verify the grant even if Flexprice skips a zero-value invoice.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends.
+
+## Pricing sources
+
+- Basic includes and caps monthly executions at 50. [CrewAI pricing and plan comparison](https://crewai.com/pricing).
+
+Pricing checked on 2026-12-25.
+
+## Related guide
+
+[LangChain pricing](/cookbooks/pricing-teardowns/langchain-pricing)
