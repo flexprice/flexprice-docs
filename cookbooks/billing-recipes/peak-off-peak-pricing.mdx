@@ -1,0 +1,241 @@
+---
+title: "Charge Peak and Off-Peak Prices"
+sidebarTitle: "Peak and Off-Peak Pricing"
+description: "Charge one usage event at different prices by the hour it happened, with examples for image generation, GPU jobs, LLM tokens and API calls"
+---
+
+Capacity costs more when everyone wants it. A lower price at quiet hours moves flexible work, such as batch jobs, out of the busy ones, and a higher price at peak covers what the extra capacity costs you.
+
+In Flexprice, you meter the same event with two features. Each one has a [filter expression](/docs/product-catalogue/features/filter-expression) that says which hours it counts, and each one has its own price. Your application keeps sending the same event: it doesn't need to know what is peak, and it sends no extra property.
+
+## How One Event Gets Two Prices
+
+An image generation API sends an `image_render` event for each request and charges per image:
+
+| Feature | Filter expression | Price |
+|---------|-------------------|-------|
+| Image Renders (Peak) | `event.hour >= 14 && event.hour < 22` | $0.04 |
+| Image Renders (Off-Peak) | `!(event.hour >= 14 && event.hour < 22)` | $0.02 |
+
+Hours are in UTC. 14:00 to 22:00 UTC is 09:00 to 17:00 in New York in winter.
+
+The off-peak expression is the peak one inside `!( … )`, which means "not". Written this way, every event lands in exactly one of the two features, and there is no gap or overlap at 14:00 or 22:00.
+
+A customer sends four events in a day:
+
+| Event time (UTC) | Images | Peak | Off-peak |
+|------------------|--------|------|----------|
+| 13:59:59 | 10 | | 10 |
+| 14:00:00 | 20 | 20 | |
+| 21:59:59 | 35 | 35 | |
+| 22:00:00 | 40 | | 40 |
+| **Quantity** | **105** | **55** | **50** |
+| **Charge** | **$3.20** | **$2.20** | **$1.00** |
+
+The invoice has one line for each feature, so the customer sees how much of their usage was at peak.
+
+## Set It Up
+
+<Steps>
+  <Step title="Create the two features">
+    Create one feature for each price. They have the same event name and aggregation, and differ only in the expression.
+
+    ```bash
+    curl --request POST \
+      --url https://api.cloud.flexprice.io/v1/features \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "name": "Image Renders (Peak)",
+        "type": "metered",
+        "unit_singular": "image",
+        "unit_plural": "images",
+        "meter": {
+          "name": "Image Renders (Peak)",
+          "event_name": "image_render",
+          "aggregation": { "type": "SUM", "field": "images" },
+          "filter_expression": "event.hour >= 14 && event.hour < 22",
+          "reset_usage": "BILLING_PERIOD"
+        }
+      }'
+    ```
+
+    ```bash
+    curl --request POST \
+      --url https://api.cloud.flexprice.io/v1/features \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "name": "Image Renders (Off-Peak)",
+        "type": "metered",
+        "unit_singular": "image",
+        "unit_plural": "images",
+        "meter": {
+          "name": "Image Renders (Off-Peak)",
+          "event_name": "image_render",
+          "aggregation": { "type": "SUM", "field": "images" },
+          "filter_expression": "!(event.hour >= 14 && event.hour < 22)",
+          "reset_usage": "BILLING_PERIOD"
+        }
+      }'
+    ```
+
+    Each response has a `meter_id`. You need both in the next step.
+
+    In the dashboard, go to **Product catalog → Features → New feature** and click **Add expression** under **Event filters**.
+  </Step>
+
+  <Step title="Price each feature on the plan">
+    Add one usage price for each `meter_id` to the same plan:
+
+    ```bash
+    curl --request POST \
+      --url https://api.cloud.flexprice.io/v1/prices \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "entity_type": "PLAN",
+        "entity_id": "<plan_id>",
+        "type": "USAGE",
+        "meter_id": "<peak_meter_id>",
+        "price_unit_type": "FIAT",
+        "currency": "usd",
+        "amount": "0.04",
+        "billing_model": "FLAT_FEE",
+        "billing_period": "MONTHLY",
+        "billing_period_count": 1,
+        "invoice_cadence": "ARREAR"
+      }'
+    ```
+
+    Repeat it with the off-peak `meter_id` and `"amount": "0.02"`.
+
+    In the dashboard, add two usage charges to the plan. The feature picker shows each feature's expression under its name.
+  </Step>
+
+  <Step title="Send events as before">
+    Nothing changes in your application. Include the `timestamp`, so that an event sent late is still priced by when it happened:
+
+    ```bash
+    curl --request POST \
+      --url https://api.cloud.flexprice.io/v1/events \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "event_id": "<unique_event_id>",
+        "event_name": "image_render",
+        "external_customer_id": "<external_customer_id>",
+        "timestamp": "<event_time>",
+        "properties": { "images": 20 }
+      }'
+    ```
+  </Step>
+
+  <Step title="Check both sides of a boundary">
+    Before you go live, send a test customer one event just before peak starts and one just after. Confirm that the first counts as off-peak and the second as peak. See [Checking which events count](/docs/product-catalogue/features/filter-expression#checking-which-events-count).
+  </Step>
+</Steps>
+
+## More Examples
+
+### GPU jobs: cheaper at night in India
+
+A GPU cloud wants training jobs to run at night. Off-peak is 23:00 to 07:00 in India, which is 17:30 to 01:30 UTC. India is on the half hour, so count minutes from midnight:
+
+| Feature | Filter expression | Price per GPU hour |
+|---------|-------------------|--------------------|
+| GPU Hours (Off-Peak) | `event.hour * 60 + event.minute >= 17 * 60 + 30 \|\| event.hour * 60 + event.minute < 1 * 60 + 30` | $1.20 |
+| GPU Hours (Peak) | `!(event.hour * 60 + event.minute >= 17 * 60 + 30 \|\| event.hour * 60 + event.minute < 1 * 60 + 30)` | $2.00 |
+
+The off-peak hours cross midnight in UTC, so the two halves are joined with `||`.
+
+An event counts in full at its `timestamp`. A job that starts at peak and runs into the night is charged at peak if you send one event for the whole job. Send one event per hour of the job to charge each hour at its own price.
+
+### LLM tokens: a peak price for the large model only
+
+Only the large model runs short of capacity, so only its tokens cost more at peak. Combine the hour with a property:
+
+| Feature | Filter expression | Price per 1,000 tokens |
+|---------|-------------------|------------------------|
+| Large Model Tokens (Peak) | `event.property("model") == "large" && event.hour >= 14 && event.hour < 22` | $0.012 |
+| Large Model Tokens (Off-Peak) | `event.property("model") == "large" && !(event.hour >= 14 && event.hour < 22)` | $0.006 |
+| Small Model Tokens | `event.property("model") == "small"` | $0.001 |
+
+A `large` event at 15:00 UTC counts only in the first feature, and a `small` event at 15:00 UTC only in the third.
+
+The model can also be an ordinary [event filter](/docs/product-catalogue/features/create#filters-optional) with the hours in the expression. An event has to pass both, so the result is the same.
+
+### API calls: three prices in a day
+
+Two prices are not a limit. Add a feature for each part of the day:
+
+| Feature | Hours (UTC) | Filter expression | Price per call |
+|---------|-------------|-------------------|----------------|
+| API Calls (Night) | 00:00 to 06:00 | `event.hour < 6` | $0.001 |
+| API Calls (Standard) | 06:00 to 14:00 and 22:00 to 24:00 | `event.hour >= 6 && event.hour < 14 \|\| event.hour >= 22` | $0.002 |
+| API Calls (Peak) | 14:00 to 22:00 | `event.hour >= 14 && event.hour < 22` | $0.004 |
+
+With three or more features you can't write each one as the opposite of another. Check that every hour from 0 to 23 is in exactly one of them.
+
+### Batch traffic: always at the lower price
+
+Customers who use your batch endpoint accept a delay, so their usage is off-peak at any hour. If your batch service sends its events with `"source": "batch"`:
+
+| Feature | Filter expression |
+|---------|-------------------|
+| Renders (Peak) | `event.source != "batch" && event.hour >= 14 && event.hour < 22` |
+| Renders (Off-Peak) | `!(event.source != "batch" && event.hour >= 14 && event.hour < 22)` |
+
+A batch event at 15:00 UTC is off-peak, and any other event at 15:00 UTC is peak.
+
+### Long calls: a price by size instead of time
+
+The same method works without the time. A support platform charges more for calls over five minutes:
+
+| Feature | Filter expression |
+|---------|-------------------|
+| Long Calls | `event.property("seconds") > 300` |
+| Short Calls | `event.property("seconds") <= 300` |
+
+Send `seconds` as a number on every event. An event without it, or with the number sent as text, counts in neither feature.
+
+## Move Peak to Other Hours
+
+Edit both features. A change reaches new events within 10 minutes, and usage already counted keeps its price.
+
+In those 10 minutes, an event can count in both features or in neither, because each feature picks up its change at its own moment. To switch both at the same instant, save the new hours ahead of time with the date in the expression. This one moves peak an hour earlier on April 1:
+
+```text
+event.timestamp < timestamp("2027-04-01T00:00:00Z")
+  ? event.hour >= 14 && event.hour < 22
+  : event.hour >= 13 && event.hour < 21
+```
+
+Put the same text inside `!( … )` for the off-peak feature. Save both at least 10 minutes before the date.
+
+## Filter Expressions or Commitment Buckets
+
+[Time-of-day commitment buckets](/docs/subscriptions/commitment/time-of-day-buckets) also price by the hour. They solve a different problem:
+
+| | Filter expression | Commitment bucket |
+|---|---|---|
+| **Use it for** | A different price per unit at some hours | Reserved capacity or a minimum spend at some hours |
+| **Set on** | The feature, so it applies to every customer on the plan | A subscription's line item |
+| **Needs** | Any metered feature | A commitment, and usage measured in windows such as hours |
+| **Can also use** | Properties, source and customer | Only the time |
+
+## Before You Launch
+
+- **Allowances are per feature.** 1,000 free images on the peak feature can't be used off-peak. The same goes for volume tiers, commitments and unique counts.
+- **Existing features keep counting.** If a feature without an expression already prices this event, end its price on the plan when the two new prices start. Otherwise the customer pays twice.
+- **Past usage doesn't move.** The two features count events from the time you create them.
+- **Daylight saving is yours to handle.** Hours are in UTC. Where clocks change, edit the hours twice a year.
+
+<CardGroup cols={2}>
+  <Card title="Filter Expression" icon="filter" href="/docs/product-catalogue/features/filter-expression">
+    Everything an expression can read, and how to test and change one.
+  </Card>
+  <Card title="Plans and Prices" icon="tags" href="/docs/core-concepts/plans-and-prices">
+    How prices on a plan charge for a feature.
+  </Card>
+</CardGroup>
