@@ -4,6 +4,96 @@ description: "What we’ve been shipping at Flexprice lately"
 mode: "center"
 ---
 
+<Update label="December 28th 2026">
+  {/* changelog-coverage: {"version":1,"complete":true,"backend":{"from":"1fe040a91c489bcacc09ca83a33015a41d9c61e5","to":"810b81d1e1a269bf28412ac2dacb497cd4c4da85"},"frontend":{"from":"9424ffbfc8ba7ab76bb84b20ae6b9adec196fbbb","to":"be0ce17670f332f3648982f609e7ab4518557eae"}} */}
+
+  ## See what changed your recurring revenue
+
+  Open **Revenue > ARR waterfall** to see how new business, expansion, contraction, and churn affect annual or monthly recurring revenue. The report appears after you enable ARR and the initial calculation finishes.
+
+  * **Breakdown**: Group changes by customer or product and choose whether to deduct recurring discounts.
+  * **Grouped invoices**: In the API, set `"customer_view": "billing"` to count a child subscription under its billing parent's customer. By default, each subscription counts toward its own customer.
+
+  <br />
+
+  <Card icon="code" horizontal={true} href="/api-reference/revenue-reports/get-arr-waterfall" title="Get ARR waterfall - API Reference" />
+
+  <br />
+
+  ## Run a customer signup workflow
+
+  In regions with workflows enabled, use the API to save a sequence of actions and run it on demand. For example, find or create a customer by external ID, then use `change_plan` to create a subscription if the customer has none.
+
+  * **Existing subscriptions**: The plan step stops if the customer has more than one active, trialing, paused, or incomplete subscription. For a single subscription, resolve any active or scheduled pause or outstanding first payment before starting a new run.
+  * **Retries**: Send the definition ID or lookup key and an `idempotency_key` to `POST /v1/workflows/runs`. Reuse the key for the same definition to retrieve the original run instead of starting another.
+  * **Results**: Listen for `workflow_run.completed` or `workflow_run.failed` to get the outcome.
+
+  <br />
+
+  <Card icon="code" horizontal={true} href="/api-reference/workflow-runs/trigger-workflow-run" title="Trigger workflow run - API Reference" />
+
+  <br />
+
+  ## Keep a subscription on plan prices
+
+  Set `"pricing_mode": "latest"` when creating a subscription through the API to derive read-only charges from eligible plan prices. You need a matching price, and you can't prepay a future start in this mode.
+
+  * **Custom terms**: Keep the default `manual` mode for negotiated rates, markups, explicit price selection, commitments, trials, phases, or add-ons.
+
+  <br />
+
+  <Card icon="code" horizontal={true} href="/api-reference/subscriptions/create-subscription" title="Create subscription - API Reference" />
+
+  <br />
+
+  ## Issue renewal invoices before the period ends
+
+  Set `renewal_invoice_lead_days` above zero in the environment's `subscription_config` to issue eligible invoices early. Payment terms still run from the end of the period, not the earlier issue date.
+
+  * **Eligibility**: Automatic invoice processing must be on. The subscription must be active, standalone or a parent, and set to renew. Usage charges on the subscription or any child billed with it rule out early invoicing.
+
+  <br />
+
+  ## Export one customer's events
+
+  With permission to create exports, choose **Export events** in the events debugger or **Export** beside **Recent events** on a customer's page. Check **External customer ID** before exporting: clearing it includes all customers.
+
+  * **Limits**: Raw event and metered usage exports support up to 1,000,000 rows per run. A customer filter can match up to 1,000 customers.
+
+  <br />
+
+  **Other changes**
+
+  <AccordionGroup>
+    <Accordion title="Improvements">
+      * On an active subscription's **Overview**, add, change, or remove a usage markup now or at renewal. This excludes phased, inherited, and canceling subscriptions. Cancel a pending markup change before scheduling another.
+      * When creating a wallet, choose from configured custom currencies and their quoted fiat currencies.
+      * Invoice PDFs and emails can show one row for a charge that spans several price periods. One-off invoice PDFs keep lines in the order you added them.
+      * The default invoice PDF template includes the state and country in both billing addresses.
+      * You can list saved Moyasar cards. They aren't marked as instantly chargeable.
+    </Accordion>
+
+    <Accordion title="Fixes">
+      * Usage outside all entitlement grant windows is billed alongside overage. For example, a grant that starts on Wednesday doesn't cover Monday's usage.
+      * When a price changes mid-invoice, each billed line's usage breakdown covers only its own period.
+      * Voiding an adjustment credit note returns a settled invoice to pending payment if a positive balance remains.
+      * Wallet alert webhooks include the settings that triggered the alert even when the wallet uses environment defaults.
+      * The revenue recognition waterfall includes unposted revenue even when the entire reporting period is in the past.
+      * Plan change previews in v2 compare annualized recurring amounts to classify upgrades and downgrades.
+    </Accordion>
+
+    <Accordion title="API">
+      * Subscription creation and v2 plan changes match recurring prices by both billing period and period count by default. For example, a one-year subscription skips a two-year price. Eligible one-time prices still apply.
+      * On v2 plan changes, pass `include_price_ids` to select compatible target prices or `[]` to select none. Scheduled changes recheck selected prices when they take effect.
+      * The original plan change preview and execute endpoints are deprecated. Use v2 unless you're changing the billing interval or a parent subscription.
+      * Use `grouped_line_items` for invoice display when present. Fall back to `line_items` for uncombined rows.
+      * `GET /v1/contracts/{id}/document` returns the original file for a contract created from an upload.
+      * Marketplace webhooks report authentication failures and the outcomes of usage reports and final usage flushes.
+      * Moving a trial into its first paid period triggers `subscription.updated`.
+    </Accordion>
+  </AccordionGroup>
+</Update>
+
 <Update label="December 21st 2026">
   {/* changelog-coverage: {"version":1,"complete":false,"backend":{"from":"5186c8ce38ef271f9c191a6df1d99fe7d7c47175","to":"1fe040a91c489bcacc09ca83a33015a41d9c61e5"},"frontend":{"from":"fb42889ec40b8a8651385615d01887f22edcb861","to":"9424ffbfc8ba7ab76bb84b20ae6b9adec196fbbb"}} */}
 
