@@ -1,0 +1,185 @@
+---
+title: "Can Flexprice Handle Redis's Pricing?"
+sidebarTitle: "Redis Pricing"
+description: "Model Redis's Cloud Free database limits in Flexprice"
+---
+
+Redis Cloud gives each account one free database with up to 30 MB of space. An account using only 12 MB still needs to upgrade or delete its database before creating another free one. Model the database count and its size as separate limits.
+
+<Frame caption="Redis Cloud plans from the official site, 2026-12-28. Modeled here: Cloud Free database limits.">
+  <img src="/images/pricing-teardowns/redis/redis-2026-12-28.png" alt="Redis Cloud Free with one 30 MB database alongside Essentials and Pro" />
+</Frame>
+
+[View the official pricing page](https://redis.io/pricing/).
+
+This example covers one Redis Cloud Free account on shared infrastructure.
+
+The worked bill excludes paid upgrades, additional services, dedicated deployments and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | In-memory databases |
+| Buyer | Developers building prototypes |
+| Sales motion | Self-serve |
+| Billing mechanics | Free account with one size-limited database |
+
+## What Redis charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free database | $0 on shared infrastructure | Use a zero-dollar test price |
+| Database count | One per account | Set the account limit to 1 |
+| Capacity | Up to 30 MB | Set the size limit to 30 MB |
+
+## Design takeaways
+
+1. **Check the account before provisioning.** If each project gets a separate counter, a single account could create several free databases. Use the account as the customer and check its current inventory. [Published terms](https://redis.io/docs/latest/operate/rc/databases/create-database/create-free-database/).
+2. **Return the slot on deletion.** After deletion the account can provision again. A cumulative count of creation events would keep the old database in the total. [Published terms](https://redis.io/docs/latest/operate/rc/databases/create-database/create-free-database/).
+
+## How Redis's pricing maps to Flexprice
+
+| Redis concept | Flexprice configuration |
+| --- | --- |
+| Cloud Free | Fixed monthly price of $0.00 USD in advance |
+| Free databases per account | Static entitlement with value `1` |
+| Database capacity in MB | Static entitlement with value `30` |
+
+Read both static values in your application. Reserve the database slot atomically during creation and compare the proposed size in MB with the capacity limit. The application enforces both limits.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Redis Cloud Free database limits example",
+  "lookup_key": "redis_pricing_example",
+  "description": "one Redis Cloud Free account on shared infrastructure"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Free databases per account**
+
+```json
+{
+  "type": "static",
+  "name": "Free databases per account",
+  "lookup_key": "redis_databases"
+}
+```
+
+**Database capacity in MB**
+
+```json
+{
+  "type": "static",
+  "name": "Database capacity in MB",
+  "lookup_key": "redis_capacity"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Free databases per account**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_redis_databases_example",
+  "entity_id": "plan_redis_example",
+  "entity_type": "PLAN",
+  "static_value": "1"
+}
+```
+
+**Database capacity in MB**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_redis_capacity_example",
+  "entity_id": "plan_redis_example",
+  "entity_type": "PLAN",
+  "static_value": "30"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Cloud Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_redis_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Cloud Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_redis_example",
+  "plan_id": "plan_redis_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_redis_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+An account has one database using 12 MB. It has 30 − 12 = 18 MB available and 1 − 1 = 0 free database slots. A request for another 5 MB database fails the count check. The existing database costs **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- Free provides a single 30 MB database for $0. [Redis Cloud pricing](https://redis.io/pricing/).
+- Each account can have one free database and can delete or upgrade it before creating another. [Redis free database guide](https://redis.io/docs/latest/operate/rc/databases/create-database/create-free-database/).
+
+Pricing checked on 2026-12-28.
+
+## Related guide
+
+[Upstash pricing](/cookbooks/pricing-teardowns/upstash-pricing)

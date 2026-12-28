@@ -1,0 +1,172 @@
+---
+title: "Can Flexprice Handle CockroachDB's Pricing?"
+sidebarTitle: "CockroachDB Pricing"
+description: "Model CockroachDB's Mission Critical compute in AWS us-east-1 in Flexprice"
+---
+
+CockroachDB lists a monthly estimate alongside its hourly compute rate. A team running a Mission Critical cluster for 100 hours needs the rate and the number of vCPUs to calculate its compute charge. The monthly estimate also includes storage.
+
+<Frame caption="CockroachDB Cockroach Continuum plans for AWS us-east-1 from the official site, 2026-12-28. Modeled here: Mission Critical compute in AWS us-east-1.">
+  <img src="/images/pricing-teardowns/cockroachdb/cockroachdb-2026-12-28.png" alt="Standard and Mission Critical cards with $0.092 and $0.162 per vCPU-hour and the regional pricing footnote" />
+</Frame>
+
+[View the official pricing page](https://www.cockroachlabs.com/pricing/).
+
+This example covers the compute line for one on-demand Cockroach Continuum deployment in AWS us-east-1, in an organization created after September 15, 2026 with its trial finished.
+
+The worked bill excludes storage, data transfer, add-ons, trial credits, commitments, older plans and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Distributed databases |
+| Buyer | Teams running high-availability applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly vCPU-hours billed in arrears |
+
+## What CockroachDB charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Mission Critical compute | $0.162 per vCPU-hour in AWS us-east-1 | Sum vCPUs multiplied by hours at each size |
+| Monthly estimate | About $1,528 for 12 vCPUs and 100 GB | Keep storage separate from compute |
+| On-demand billing | Monthly in arrears | Bill after usage closes |
+
+## Design takeaways
+
+1. **Choose the regional rate first.** Two clusters with the same size and uptime can cost different amounts in different regions. Feed this meter only Mission Critical usage from AWS us-east-1. [Published terms](https://www.cockroachlabs.com/pricing/).
+2. **Reconcile one line at a time.** The estimate assumes 100 GB of storage. Using it as a fixed fee alongside the hourly price would count compute twice. Compare the meter total with the compute line in the calculator. [Published terms](https://www.cockroachlabs.com/pricing/).
+
+## How CockroachDB's pricing maps to Flexprice
+
+| CockroachDB concept | Flexprice configuration |
+| --- | --- |
+| Mission Critical compute in AWS us-east-1 | Monthly SUM of `vcpu_hours`, with $0.162 per unit billed in arrears |
+
+For each interval with a constant cluster size, multiply the vCPU count by the elapsed billable hours. Send the sum once. The event name identifies the edition and region.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "CockroachDB Mission Critical compute in AWS us-east-1 example",
+  "lookup_key": "cockroachdb_pricing_example",
+  "description": "the compute line for one on-demand Cockroach Continuum deployment in AWS us-east-1, in an organization created after September 15, 2026 with its trial finished"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Mission Critical compute in AWS us-east-1**
+
+```json
+{
+  "name": "Mission Critical compute in AWS us-east-1",
+  "lookup_key": "cockroachdb_mission_critical_aws_us_east_1_summary_vcpu_hours",
+  "type": "metered",
+  "meter": {
+    "name": "Mission Critical compute in AWS us-east-1",
+    "event_name": "cockroachdb_mission_critical_aws_us_east_1_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "vcpu_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Mission Critical compute in AWS us-east-1**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_cockroachdb_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Mission Critical compute in AWS us-east-1",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_cockroachdb_mission_critical_aws_us_east_1_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.162"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_cockroachdb_example",
+  "plan_id": "plan_cockroachdb_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_cockroachdb_mission_critical_aws_us_east_1_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Mission Critical compute in AWS us-east-1**
+
+```json
+{
+  "event_name": "cockroachdb_mission_critical_aws_us_east_1_summary",
+  "event_id": "evt_cockroachdb_mission_critical_aws_us_east_1_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_cockroachdb_example",
+  "properties": {
+    "vcpu_hours": "1200"
+  }
+}
+```
+
+## Worked bill
+
+A cluster with 12 vCPUs runs for 100 hours before deletion. Report 12 × 100 = 1,200 vCPU-hours. January compute costs 1,200 × $0.162 = **$194.40**. Storage and network traffic would appear separately.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- The Mission Critical card and calculator specify the regional compute rate, and the FAQ explains monthly on-demand billing. [CockroachDB pricing and billing FAQ](https://www.cockroachlabs.com/pricing/).
+
+Pricing checked on 2026-12-28.
+
+## Related guide
+
+[ClickHouse pricing](/cookbooks/pricing-teardowns/clickhouse-pricing)

@@ -1,0 +1,173 @@
+---
+title: "Can Flexprice Handle Neo4j's Pricing?"
+sidebarTitle: "Neo4j Pricing"
+description: "Model Neo4j's AuraDB Professional capacity charges in Flexprice"
+---
+
+Neo4j prices AuraDB Professional by provisioned capacity. A 2 GB instance running for an hour contributes two GB-hours even if the graph occupies very little disk space. This example converts a change in instance size into one monthly charge.
+
+<Frame caption="Neo4j fully managed graph database plans from the official site, 2026-12-28. Modeled here: AuraDB Professional capacity charges.">
+  <img src="/images/pricing-teardowns/neo4j/neo4j-2026-12-28.png" alt="AuraDB Free, Professional from $0.09 per GB-hour, Business Critical and Virtual Dedicated Cloud" />
+</Frame>
+
+[View the official pricing page](https://neo4j.com/pricing/).
+
+This example covers a direct pay-as-you-go Professional instance after the 14-day trial, assuming the published starting rate applies at both sizes.
+
+The worked bill excludes prepaid commitments, marketplace purchases, paused instances, partial hours, other Aura products and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Graph databases |
+| Buyer | Developers building production applications |
+| Sales motion | Self-serve |
+| Billing mechanics | Hourly capacity metering and monthly settlement |
+
+## What Neo4j charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Professional capacity | From $0.09 per GB-hour | Use the applicable price per GB-hour |
+| Minimum size | 1 GB per instance | Validate at provisioning |
+| Pay as you go | Hourly metering, billed the following month | Sum capacity within the month and invoice in arrears |
+
+## Design takeaways
+
+1. **Split usage at a resize.** Applying the final size to every hour would reprice earlier capacity. Record a separate interval when the instance changes size. [Published terms](https://neo4j.com/pricing/).
+2. **Use a single capacity price.** The pricing page bundles storage and backups into the provisioned capacity charge. Adding a storage meter to the bill would charge again for an included resource. [Published terms](https://neo4j.com/pricing/).
+
+## How Neo4j's pricing maps to Flexprice
+
+| Neo4j concept | Flexprice configuration |
+| --- | --- |
+| AuraDB Professional GB-hours | Monthly SUM of `gb_hours`, with $0.09 per unit billed in arrears |
+
+Use the direct dollar rate for this single product. Confirm the applicable rate for your instance before reusing the example. Aggregate the provisioned sizes and durations into GB-hours before sending the event.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Neo4j AuraDB Professional capacity charges example",
+  "lookup_key": "neo4j_pricing_example",
+  "description": "a direct pay-as-you-go Professional instance after the 14-day trial, assuming the published starting rate applies at both sizes"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**AuraDB Professional GB-hours**
+
+```json
+{
+  "name": "AuraDB Professional GB-hours",
+  "lookup_key": "neo4j_professional_summary_gb_hours",
+  "type": "metered",
+  "meter": {
+    "name": "AuraDB Professional GB-hours",
+    "event_name": "neo4j_professional_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "gb_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**AuraDB Professional GB-hours**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_neo4j_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "AuraDB Professional GB-hours",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_neo4j_professional_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.09"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_neo4j_example",
+  "plan_id": "plan_neo4j_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_neo4j_professional_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**AuraDB Professional GB-hours**
+
+```json
+{
+  "event_name": "neo4j_professional_summary",
+  "event_id": "evt_neo4j_professional_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_neo4j_example",
+  "properties": {
+    "gb_hours": "280"
+  }
+}
+```
+
+## Worked bill
+
+The instance runs at 1 GB for 120 hours and 2 GB for another 80 hours before deletion. That gives (1 × 120) + (2 × 80) = 280 GB-hours. At the starting rate, January usage costs 280 × $0.09 = **$25.20**, billed in February.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Professional starts at $0.09 per GB per hour with a 1 GB minimum instance. [Neo4j pricing](https://neo4j.com/pricing/).
+- Pay-as-you-go customers pay monthly for the preceding month. [Neo4j payment options](https://neo4j.com/docs/aura/billing/payment-options/).
+
+Pricing checked on 2026-12-28.
+
+## Related guide
+
+[Neon pricing](/cookbooks/pricing-teardowns/neon-pricing)
