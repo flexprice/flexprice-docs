@@ -17,7 +17,7 @@ Not for screens inside a third-party product (a provider's own dashboard or app 
 |---|---|
 | Start, stop, check the frontend | `bash .claude/skills/dashboard-screenshots/scripts/serve-frontend.sh start` (or `stop`, `status`). `stop` only stops the server that `start` launched |
 | Capture | `node .claude/skills/dashboard-screenshots/scripts/capture.cjs <scenario.cjs> <out-dir>` |
-| Worked examples in `scenarios/` | `customers-list.cjs`: listed data and a full-page create form. `product-catalog-features.cjs`: a full-page form with a dropdown. `integrations-hubspot.cjs`: a credentials → sync → webhook sheet from the integrations gallery, create, and configure |
+| Worked examples in `scenarios/` | `customers-list.cjs`: listed data and a full-page create form. `product-catalog-features.cjs`: a full-page form with a dropdown. `integrations-hubspot.cjs`: a credentials → sync → webhook sheet from the integrations gallery, create, and configure. `peak-off-peak-pricing.cjs`: one recipe across a feature, a plan, a subscription, an event and an invoice, each cropped to the part the step is about |
 | Frontend repo | `portal` next to this repo; override with `PORTAL` |
 | Port | 3100. Never 3000, which is usually the user's `mintlify dev` preview |
 | Image size | 1470x940 viewport at 2x; `fitDrawer` and `fitTo` grow it for taller content |
@@ -40,14 +40,14 @@ Not for screens inside a third-party product (a provider's own dashboard or app 
 
 ## Scenario API
 
-A scenario exports `run(helpers)` and, optionally, `routes` (a list, or a function of `{ listResponse, example }` that returns one), `connections` (integration connections that already exist), and `viewport`. `run` receives:
+A scenario exports `run(helpers)` and, optionally, `routes` (a list, or a function of `{ listResponse, example }` that returns one), `connections` (integration connections that already exist), `viewport`, `timezone` (such as `'UTC'`, for a screen that shows event times) and `expectedErrors` (the first words of each console error the scenario causes on purpose, such as a refused save). `run` receives:
 
 - `goto(route)`, `page`, `drawer()`, `example`
 - `field(scope, label)`: the textbox with that exact accessible name, with or without a placeholder.
 - `choose(scope, label, option)`: picks a dropdown option; both names match from the start.
 - `turnOnSwitches(scope)`: turns every toggle in `scope` on.
 - `scrollDrawer('top' | 'bottom')`: scrolls the open drawer.
-- `shot(name, options)`: saves the viewport. `{ fitDrawer: true }` fits the whole open drawer, `{ fitTo: locator }` fits a page down to that element (use the form itself when its submit button is in the sticky header), and `{ clipTo: locator }` keeps only the part above that element's bottom edge.
+- `shot(name, options)`: saves the viewport. `{ fitDrawer: true }` fits the whole open drawer, `{ fitTo: locator }` fits a page down to that element (use the form itself when its submit button is in the sticky header), and `{ clipTo: locator }` keeps only the part above that element's bottom edge. `{ cropTo: locator }`, or a list of locators, keeps only the box around them plus `padding` (16 by default). Use it for a card or a menu, and add `fitTo` when that part is below the fold.
 
 ## Common mistakes
 
@@ -58,6 +58,7 @@ A scenario exports `run(helpers)` and, optionally, `routes` (a list, or a functi
 | Editing the frontend `.env`, or using or stopping port 3000 | The script passes its values as environment variables and uses port 3100 |
 | Guessing labels, routes or dropdown text | Use the accessible names from portal; `field()` selects a textbox by name and `choose()` selects a combobox option. `Field` links labels; required stars can change label text matching |
 | A drawer or form cut off, or starting halfway down | Use `fitDrawer` or `fitTo`. Turning on toggles scrolls a drawer, so `scrollDrawer('top')` before a plain `shot` |
+| Text too small to read on the docs page, whose column is about 500 px wide | `cropTo` the part the step is about, and narrow the window with `page.setViewportSize` so a wide table or header folds |
 | An empty list or table in the image | Add a `routes` entry for the endpoint listed under "API calls" |
 | Real names, emails, or IDs | Use the example data and `example.com` addresses |
 | `chrome --screenshot`, or killing Chrome by name | It captures before the app renders and cannot click. `capture.cjs` closes its own browser |
@@ -99,6 +100,12 @@ billing-entity mode. List search responses use `{ items, pagination }`; connecti
   `connection-credentials.png`, `sync-options.png`, `webhook-configuration.png`,
   `connected-integration.png`, `configure-connection.png`.
   `/integrations/hubspot` is the per-billing-entity page, not this flow.
+- Filter expression: `/features/new` → **Metered** → **Add expression**, a refused save, the
+  feature's **Information** tab, then **⋯** → **Edit details**. Outputs: `add-expression.png`,
+  `expression-error.png`, `saved-expression.png`, `edit-expression.png`.
+- Peak and off-peak pricing: `peak-off-peak-pricing.cjs`. Outputs: `off-peak-feature.png`,
+  `usage-charge.png`, `plan-charges.png`, `sync-menu.png`, `new-subscription.png`,
+  `event-trace.png`, `invoice.png`.
 
 ## Capture diagnostics
 
@@ -106,7 +113,7 @@ On scenario failure the runner saves `failure.png` and `failure-aria.txt` in the
 directory. Open both before changing selectors: check the route, loading/error state and
 actual accessible names. These are diagnostics, not publishable captures.
 
-`Console errors` must be `(none)`; any unexpected console error or page exception makes
+`Console errors` must be `(none)`, apart from a scenario's own `expectedErrors`; any other console error or page exception makes
 capture fail. One known benign portal development warning is allow-listed by its fixed prefix:
 `Encountered a script tag while rendering React component.` It comes from next-themes'
 inline script in portal's ThemeProvider and is printed separately under
