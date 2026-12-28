@@ -40,7 +40,10 @@ def digest_sections(body):
     feature_parts = FEATURE_HEADING.split(features)
     highlights = []
     for title, text in zip(feature_parts[1::2], feature_parts[2::2]):
-        introduction = FEATURE_INTRO_END.split(text.strip(), maxsplit=1)[0]
+        text = text.strip()
+        if first_bullet := BULLET.match(text):
+            text = re.sub(r"^\*\*[^*\n]+\*\*:[ \t]*", "", text[first_bullet.end():])
+        introduction = FEATURE_INTRO_END.split(text, maxsplit=1)[0]
         highlights.append((clean_text(title).rstrip(":"), summarize(introduction)))
 
     sections = []
