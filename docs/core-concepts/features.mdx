@@ -123,6 +123,14 @@ This feature counts `gpt-4o` and `gpt-4o-mini` events from `us-east-1` unless th
 * **Matching is exact text, including case.** `GPT-4o` doesn't match `gpt-4o`. Flexprice compares the property's value as text, so send the properties you filter on as strings.
 * **Missing keys:** An event without `region` fails the inclusion filter. An event without `environment` passes the exclusion filter.
 
+For a condition that a list of values can't express, such as the hour of the event or a number above a limit, set a [`filter_expression`](/docs/product-catalogue/features/filter-expression) inside `meter`. An event then counts only when it passes the filters and the expression is true:
+
+```json
+{
+  "filter_expression": "event.hour >= 14 && event.hour < 22"
+}
+```
+
 <Warning>
   **A filter excludes events silently.** Flexprice accepts excluded events with `202`. Other meters can still count them. Add new models or regions to inclusion filters before the first event arrives: events processed before the change don't count later.
 </Warning>
@@ -133,6 +141,7 @@ This feature counts `gpt-4o` and `gpt-4o-mini` events from `us-east-1` unless th
 |---------|----------------|
 | `name`, `description`, `metadata`, `unit_singular`, `unit_plural` | Editable |
 | `filters` | You can add keys and values, but not remove them |
+| `filter_expression` | Editable. An empty string removes it |
 | `type`, `lookup_key`, `event_name`, `aggregation`, `reset_usage` | Fixed |
 
 When updating a feature, send `filters` at the top level. Flexprice merges values by key and filter type. Adding a value to an existing inclusion filter allows more values. Adding one to an exclusion filter blocks more values. An exclusion doesn't replace an inclusion on the same key.
@@ -147,7 +156,7 @@ Test each feature before real usage depends on it:
 
 1. Create the feature, a plan with a usage price for it, and a test customer subscribed to that plan.
 2. Send events that cover each filter value, plus one without the aggregated property. If other features already count the event name, wait 10 minutes after creating or changing the feature.
-3. Look up each event in the [Event Debugger](/docs/event-ingestion/event-debugger), or with [Get event](/api-reference/events/get-event) and its `id` and `external_customer_id`. A `processed` event shows the feature and price it was billed to, and the quantity in `qty_total`. For a `failed` event, `debug_tracker.failure_point.failure_point_type` names the step that failed: `meter_lookup` means no feature matched the event's name and filters.
+3. Look up each event in the [Event Debugger](/docs/event-ingestion/event-debugger), or with [Get event](/api-reference/events/get-event) and its `id` and `external_customer_id`. A `processed` event shows the feature and price it was billed to, and the quantity in `qty_total`. For a `failed` event, `debug_tracker.failure_point.failure_point_type` names the step that failed: `meter_lookup` means no feature matched the event's name, filters and filter expression.
 4. In [Get usage analytics](/api-reference/events/get-usage-analytics), filter by `external_customer_id` and `feature_ids` and use the invoice line's billing period. Use `total_usage` to cross-check the invoice line's usage quantity. Analytics can include unmerged records that invoice calculations deduplicate.
 
 The analytics response reports `event_count` for each result and for any requested time buckets. It counts matching meter records, including any unmerged duplicates. `total_usage` reflects the meter's aggregation. For a [COUNT meter](/docs/product-catalogue/features/aggregation/count), that means counting distinct event IDs.
@@ -155,7 +164,7 @@ The analytics response reports `event_count` for each result and for any request
 In time buckets, groups, and queries filtered by event property or source, `total_usage` for a `SUM_WITH_MULTIPLIER` meter sums quantities with the multiplier already applied. For a `WEIGHTED_SUM` meter, these breakdowns sum the stored event values without weighting them by duration.
 
 <Note>
-  When several features count one event, Get event can show only one of them. Get usage by meter reads raw events and applies the meter's exclusions automatically. Pass inclusion filters in `filters` yourself. This query doesn't evaluate an `expression` or predict invoices.
+  When several features count one event, Get event can show only one of them. For a feature with an `expression` or a `filter_expression`, Get usage by meter returns the usage that invoices bill, and needs `external_customer_id`. For any other feature it reads raw events and applies the meter's exclusions automatically: pass inclusion filters in `filters` yourself, and don't use it to predict invoices.
 </Note>
 
 ## Deleting a feature that a plan uses

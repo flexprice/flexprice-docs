@@ -1,0 +1,216 @@
+---
+title: "Filter Expression"
+description: "Count an event only when a condition on its time, source, customer or properties is true, so one event can carry a peak and an off-peak price"
+---
+
+Include and exclude filters compare a property with a list of values. They can't say "after 18:00" or "longer than five minutes". A filter expression can: it is a condition over the whole event, including its time, and a metered feature counts an event only when the condition is true.
+
+```text
+event.hour >= 18 || event.hour < 5
+```
+
+You don't change the events you send. Several features can count the same event, each with its own expression and its own price. For worked pricing examples, see [Peak and Off-Peak Pricing](/cookbooks/billing-recipes/peak-off-peak-pricing).
+
+<Note>
+  A filter expression decides **whether** an event counts. A [custom expression](/docs/product-catalogue/features/custom-expression) computes **how much** it counts for. A feature can have both.
+</Note>
+
+## How It Works
+
+- **It works with the filters.** An event counts when it passes every [include and exclude filter](/docs/core-concepts/features#filtering-the-events-a-metered-feature-counts) and the expression is true.
+- **It uses the event's own `timestamp`.** An event sent late still counts in the hour it happened.
+- **It is checked when you save.** A syntax error, an unknown field, or an expression that isn't true or false is refused with the reason.
+- **It applies to new events.** Usage already counted stays as it was.
+
+## What an Expression Can Read
+
+| Name | Value |
+|------|-------|
+| `event.hour` | Hour of the event, 0 to 23, in UTC |
+| `event.minute` | Minute of the event, 0 to 59, in UTC |
+| `event.timestamp` | The full time of the event |
+| `event.source` | The event's `source` |
+| `event.external_customer_id` | The customer the event belongs to |
+| `event.property("name")` | A property from the event's `properties` |
+
+Expressions are written in CEL (Common Expression Language). These parts cover most conditions:
+
+| To write | Use | Example |
+|----------|-----|---------|
+| A comparison | `==` `!=` `<` `<=` `>` `>=` | `event.property("seconds") > 300` |
+| And, or, not | `&&` `\|\|` `!` | `!(event.hour >= 18 && event.hour < 23)` |
+| One of several values | `in` | `event.property("model") in ["large", "xlarge"]` |
+| Part of a text | `startsWith` `endsWith` `contains` | `event.property("model").startsWith("gpt-")` |
+| One condition or another | `? :` | `event.source == "batch" ? event.hour < 6 : true` |
+
+### Property types
+
+A property keeps the type you sent it with.
+
+| You send | Write | Result |
+|----------|-------|--------|
+| Text: `"region": "south"` | `event.property("region") == "south"` | Matches exactly, including case |
+| Number: `"seconds": 420` | `event.property("seconds") > 300` | Compares as a number |
+| True or false: `"cached": true` | `event.property("cached") == true` | Compares as true or false |
+| Nested: `"job": {"tier": "gold"}` | `event.property("job").tier == "gold"` | Reads the inner value |
+| Nothing: the event has no `region` | `event.property("region") == "south"` | False. `!= "south"` is true |
+
+<Warning>
+  **Calculate with decimals.** Property numbers are decimals, and CEL doesn't mix them with whole numbers in a calculation. `event.property("seconds") / 60 > 5` saves but never counts an event. Write `event.property("seconds") / 60.0 > 5.0`. A plain comparison such as `event.property("seconds") > 300` works.
+</Warning>
+
+An event that the expression fails on doesn't count. This happens when a number is missing or was sent as text: `event.property("seconds") > 300` fails for an event without `seconds`, and for `"seconds": "420"`. To accept numbers sent as text, convert them: `double(event.property("seconds")) > 300.0`.
+
+## Converting Local Time to UTC
+
+`event.hour` and `event.minute` are in UTC. Convert your local hours first:
+
+| Local hours | In UTC | Expression |
+|-------------|--------|------------|
+| 09:00 to 17:00 in New York, winter (UTC-5) | 14:00 to 22:00 | `event.hour >= 14 && event.hour < 22` |
+| 09:00 to 17:00 in New York, summer (UTC-4) | 13:00 to 21:00 | `event.hour >= 13 && event.hour < 21` |
+| 22:00 to 06:00 in Berlin, winter (UTC+1) | 21:00 to 05:00 | `event.hour >= 21 \|\| event.hour < 5` |
+| 18:00 to 23:00 in India (UTC+5:30) | 12:30 to 17:30 | See below |
+
+Use `||` when the hours cross midnight in UTC, and `&&` when they don't.
+
+For a window that starts or ends on the half hour, count minutes from midnight. 18:00 to 23:00 in India is:
+
+```text
+event.hour * 60 + event.minute >= 12 * 60 + 30 && event.hour * 60 + event.minute < 17 * 60 + 30
+```
+
+<Note>
+  Where clocks change for daylight saving, update the expression twice a year.
+</Note>
+
+## Setting Up
+
+### Via the API
+
+Set `filter_expression` inside `meter` when you create a feature:
+
+```bash
+curl --request POST \
+  --url https://api.cloud.flexprice.io/v1/features \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <your_api_key>' \
+  --data '{
+    "name": "Image Renders (Peak)",
+    "type": "metered",
+    "unit_singular": "image",
+    "unit_plural": "images",
+    "meter": {
+      "name": "Image Renders (Peak)",
+      "event_name": "image_render",
+      "aggregation": { "type": "SUM", "field": "images" },
+      "filter_expression": "event.hour >= 14 && event.hour < 22",
+      "reset_usage": "BILLING_PERIOD"
+    }
+  }'
+```
+
+An expression that can't be used returns `400`. `details.error` says what is wrong and where:
+
+```json
+{
+  "code": "validation_error",
+  "message": "The filter expression is not valid. Please check its syntax.",
+  "http_status_code": 400,
+  "details": {
+    "error": "undefined field 'huor' at character 6",
+    "expression": "event.huor >= 14"
+  }
+}
+```
+
+### Via the Dashboard
+
+<Steps>
+  <Step title="Open the feature form">
+    Go to **Product catalog → Features** and click **New feature**. Select **Metered** and enter the **Event name**.
+  </Step>
+
+  <Step title="Add the expression">
+    Under **Event filters**, click **Add expression** and enter the condition. Click a name under **Event fields** to insert it.
+
+    <Frame>
+      ![Event card with the event name image_render and the filter expression event.hour >= 14 && event.hour < 22](/images/docs/product-catalogue/features/filter-expression/add-expression.png)
+    </Frame>
+  </Step>
+
+  <Step title="Save the feature">
+    Click **Create feature**. If the expression has a mistake, the reason appears on the field and nothing is saved.
+  </Step>
+</Steps>
+
+The feature's **Information** tab shows the saved expression.
+
+## Changing or Removing an Expression
+
+Send `filter_expression` at the top level of [Update feature](/api-reference/features/update-feature). Leave it out to keep the current one, or send an empty string to remove it:
+
+```bash
+curl --request PUT \
+  --url https://api.cloud.flexprice.io/v1/features/<feature_id> \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <your_api_key>' \
+  --data '{
+    "filter_expression": "event.hour >= 13 && event.hour < 21"
+  }'
+```
+
+In the dashboard, open the feature's **⋯** menu and select **Edit details**.
+
+A change reaches all new events within 10 minutes of saving. During that time, an event can still be counted by the old expression. If the change must take effect at an exact moment, put both conditions in one expression with the date between them, and save it at least 10 minutes ahead:
+
+```text
+event.timestamp < timestamp("2027-04-01T00:00:00Z")
+  ? event.hour >= 14 && event.hour < 22
+  : event.hour >= 13 && event.hour < 21
+```
+
+## Checking Which Events Count
+
+1. Send one event inside the condition and one outside it. If other features already count the event name, wait 10 minutes after saving the feature.
+2. Look up each event with [Get event](/api-reference/events/get-event). An event counted by a feature shows the feature and its quantity. When no feature counts it, `debug_tracker.failure_point` says `meter_lookup`, and its error names an expression that failed.
+3. Compare the total in [Get usage analytics](/api-reference/events/get-usage-analytics) with what you expect.
+
+| What you see | Likely cause |
+|--------------|--------------|
+| No event counts | A calculation mixes decimals and whole numbers, or a number was sent as text |
+| Events count in the wrong hours | The expression uses local hours instead of UTC |
+| An event counts in two features | Their expressions overlap. Write one as `!( … )` of the other |
+| A change has no effect yet | It is less than 10 minutes old |
+
+## Limitations
+
+- **Metered features only.** The other feature types return `400`.
+- **2,048 characters** at most.
+- **An event is never split.** A two-hour job that starts at peak counts at peak in full. To split it, send one event per part.
+- **Each feature stands alone.** Entitlements, credit allowances, commitments, volume tiers and unique counts don't add up across a peak and an off-peak feature.
+- **Overlaps and gaps aren't reported.** Nothing warns you when two features count the same event, or when none does.
+- **[Get usage by meter](/api-reference/events/get-usage-by-meter)** needs `external_customer_id` for a feature with an expression. A request with `customer_id` returns `400`.
+- **Removing an expression changes past totals in some reads.** Get usage by meter and the customer usage summary then include events that the expression had skipped. Invoices don't change. To count every event from now on and keep past totals, save `true` as the expression instead.
+
+## Related Articles
+
+<CardGroup cols={2}>
+  <Card title="Peak and Off-Peak Pricing" icon="clock" href="/cookbooks/billing-recipes/peak-off-peak-pricing">
+    Set up two prices for one event, with worked examples.
+  </Card>
+  <Card title="Create a Metered Feature" icon="gauge" href="/docs/event-ingestion/creating-a-metered-feature">
+    Set the event name, filters, aggregation and units.
+  </Card>
+  <Card title="Custom Expression" icon="calculator" href="/docs/product-catalogue/features/custom-expression">
+    Compute the quantity of each event from its properties.
+  </Card>
+  <Card title="Time-of-Day Commitment Buckets" icon="calendar" href="/docs/subscriptions/commitment/time-of-day-buckets">
+    Set a different commitment for part of the day.
+  </Card>
+</CardGroup>
+
+**API References**
+- [Create feature](/api-reference/features/create-feature)
+- [Update feature](/api-reference/features/update-feature)
+- [Get event](/api-reference/events/get-event)
