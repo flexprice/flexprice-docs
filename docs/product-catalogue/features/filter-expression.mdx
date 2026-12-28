@@ -86,81 +86,101 @@ event.hour * 60 + event.minute >= 12 * 60 + 30 && event.hour * 60 + event.minute
 
 ## Setting Up
 
-### Via the API
+<Tabs>
+  <Tab title="Dashboard">
+    <Steps>
+      <Step title="Open the feature form">
+        Go to **Product catalog → Features** and click **New feature**. Select **Metered** and enter the **Event name**.
+      </Step>
 
-Set `filter_expression` inside `meter` when you create a feature:
+      <Step title="Add the expression">
+        Under **Event filters**, click **Add expression** and enter the condition. Click a name under **Event fields** to insert it.
 
-```bash
-curl --request POST \
-  --url https://api.cloud.flexprice.io/v1/features \
-  --header 'Content-Type: application/json' \
-  --header 'x-api-key: <your_api_key>' \
-  --data '{
-    "name": "Image Renders (Peak)",
-    "type": "metered",
-    "unit_singular": "image",
-    "unit_plural": "images",
-    "meter": {
-      "name": "Image Renders (Peak)",
-      "event_name": "image_render",
-      "aggregation": { "type": "SUM", "field": "images" },
-      "filter_expression": "event.hour >= 14 && event.hour < 22",
-      "reset_usage": "BILLING_PERIOD"
+        <Frame>
+          ![Event card with the event name image_render and the filter expression event.hour >= 14 && event.hour < 22](/images/docs/product-catalogue/features/filter-expression/add-expression.png)
+        </Frame>
+      </Step>
+
+      <Step title="Save the feature">
+        Fill in the **Aggregation** and click **Create feature**. If the expression has a mistake, the reason appears under it and nothing is saved.
+
+        <Frame>
+          ![The expression event.huor >= 14 marked in red, with the message: Undefined field 'huor' at character 6](/images/docs/product-catalogue/features/filter-expression/expression-error.png)
+        </Frame>
+      </Step>
+
+      <Step title="Check the saved expression">
+        Open the feature's **Information** tab. The **Metering** card shows the expression.
+
+        <Frame>
+          ![Metering card with the event name, the filter expression, the aggregation and the event field](/images/docs/product-catalogue/features/filter-expression/saved-expression.png)
+        </Frame>
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="API">
+    Set `filter_expression` inside `meter` when you create a feature:
+
+    ```bash
+    curl --request POST \
+      --url https://api.cloud.flexprice.io/v1/features \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "name": "Image Renders (Peak)",
+        "type": "metered",
+        "unit_singular": "image",
+        "unit_plural": "images",
+        "meter": {
+          "name": "Image Renders (Peak)",
+          "event_name": "image_render",
+          "aggregation": { "type": "SUM", "field": "images" },
+          "filter_expression": "event.hour >= 14 && event.hour < 22",
+          "reset_usage": "BILLING_PERIOD"
+        }
+      }'
+    ```
+
+    An expression that can't be used returns `400`. `details.error` says what is wrong and where:
+
+    ```json
+    {
+      "code": "validation_error",
+      "message": "The filter expression is not valid. Please check its syntax.",
+      "http_status_code": 400,
+      "details": {
+        "error": "undefined field 'huor' at character 6",
+        "expression": "event.huor >= 14"
+      }
     }
-  }'
-```
-
-An expression that can't be used returns `400`. `details.error` says what is wrong and where:
-
-```json
-{
-  "code": "validation_error",
-  "message": "The filter expression is not valid. Please check its syntax.",
-  "http_status_code": 400,
-  "details": {
-    "error": "undefined field 'huor' at character 6",
-    "expression": "event.huor >= 14"
-  }
-}
-```
-
-### Via the Dashboard
-
-<Steps>
-  <Step title="Open the feature form">
-    Go to **Product catalog → Features** and click **New feature**. Select **Metered** and enter the **Event name**.
-  </Step>
-
-  <Step title="Add the expression">
-    Under **Event filters**, click **Add expression** and enter the condition. Click a name under **Event fields** to insert it.
-
-    <Frame>
-      ![Event card with the event name image_render and the filter expression event.hour >= 14 && event.hour < 22](/images/docs/product-catalogue/features/filter-expression/add-expression.png)
-    </Frame>
-  </Step>
-
-  <Step title="Save the feature">
-    Click **Create feature**. If the expression has a mistake, the reason appears on the field and nothing is saved.
-  </Step>
-</Steps>
-
-The feature's **Information** tab shows the saved expression.
+    ```
+  </Tab>
+</Tabs>
 
 ## Changing or Removing an Expression
 
-Send `filter_expression` at the top level of [Update feature](/api-reference/features/update-feature). Leave it out to keep the current one, or send an empty string to remove it:
+<Tabs>
+  <Tab title="Dashboard">
+    Open the feature's **⋯** menu and select **Edit details**. Change the expression, or click the bin icon to remove it, then click **Save changes**.
 
-```bash
-curl --request PUT \
-  --url https://api.cloud.flexprice.io/v1/features/<feature_id> \
-  --header 'Content-Type: application/json' \
-  --header 'x-api-key: <your_api_key>' \
-  --data '{
-    "filter_expression": "event.hour >= 13 && event.hour < 21"
-  }'
-```
+    <Frame>
+      ![Edit form of a feature with the expression changed to event.hour >= 13 && event.hour < 21, and a note that a change applies to new events within 10 minutes](/images/docs/product-catalogue/features/filter-expression/edit-expression.png)
+    </Frame>
+  </Tab>
+  <Tab title="API">
+    Send `filter_expression` at the top level of [Update feature](/api-reference/features/update-feature). Leave it out to keep the current one, or send an empty string to remove it:
 
-In the dashboard, open the feature's **⋯** menu and select **Edit details**.
+    ```bash
+    curl --request PUT \
+      --url https://api.cloud.flexprice.io/v1/features/<feature_id> \
+      --header 'Content-Type: application/json' \
+      --header 'x-api-key: <your_api_key>' \
+      --data '{
+        "filter_expression": "event.hour >= 13 && event.hour < 21"
+      }'
+    ```
+  </Tab>
+</Tabs>
 
 A change reaches all new events within 10 minutes of saving. During that time, an event can still be counted by the old expression. If the change must take effect at an exact moment, put both conditions in one expression with the date between them, and save it at least 10 minutes ahead:
 
@@ -172,14 +192,33 @@ event.timestamp < timestamp("2027-04-01T00:00:00Z")
 
 ## Checking Which Events Count
 
-1. Send one event inside the condition and one outside it. If other features already count the event name, wait 10 minutes after saving the feature.
-2. Look up each event with [Get event](/api-reference/events/get-event). An event counted by a feature shows the feature and its quantity. When no feature counts it, `debug_tracker.failure_point` says `meter_lookup`, and its error names an expression that failed.
-3. Compare the total in [Get usage analytics](/api-reference/events/get-usage-analytics) with what you expect.
+Send one event inside the condition and one outside it. If other features already count the event name, wait 10 minutes after saving the feature. Then look up each event:
+
+<Tabs>
+  <Tab title="Dashboard">
+    Go to **Developers → Events debugger** and click the event. **Processed usage** shows the feature that counted it and the quantity.
+
+    <Frame>
+      ![An image_render event at 14:00 UTC, counted by the feature Image Renders (Peak) with a quantity of 20](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/event-trace.png)
+    </Frame>
+
+    When no feature counts the event, **What happened to this event** lists each step and gives the reason at the one that failed.
+
+    <Note>
+      The dashboard shows event times in your computer's time zone, and expressions use UTC. The event above happened at 14:00 UTC, which a computer in New York shows as 9:00 AM in winter.
+    </Note>
+  </Tab>
+  <Tab title="API">
+    Call [Get event](/api-reference/events/get-event). An event counted by a feature shows the feature and its quantity. When no feature counts it, `debug_tracker.failure_point` says `meter_lookup`, and its error names an expression that failed.
+
+    Then compare the total in [Get usage analytics](/api-reference/events/get-usage-analytics) with what you expect.
+  </Tab>
+</Tabs>
 
 | What you see | Likely cause |
 |--------------|--------------|
 | No event counts | A calculation mixes decimals and whole numbers, or a number was sent as text |
-| Events count in the wrong hours | The expression uses local hours instead of UTC |
+| Events count in the wrong hours | The expression uses local hours instead of UTC, or you compared it with the local times in the dashboard |
 | An event counts in two features | Their expressions overlap. Write one as `!( … )` of the other |
 | A change has no effect yet | It is less than 10 minutes old |
 

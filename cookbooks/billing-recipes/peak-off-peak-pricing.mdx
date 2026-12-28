@@ -34,89 +34,149 @@ A customer sends four events in a day:
 
 The invoice has one line for each feature, so the customer sees how much of their usage was at peak.
 
+<Frame>
+  ![Invoice with one line for 55 peak images and one line for 50 off-peak images, each at its own unit price](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/invoice.png)
+</Frame>
+
 ## Set It Up
 
 <Steps>
   <Step title="Create the two features">
     Create one feature for each price. They have the same event name and aggregation, and differ only in the expression.
 
-    ```bash
-    curl --request POST \
-      --url https://api.cloud.flexprice.io/v1/features \
-      --header 'Content-Type: application/json' \
-      --header 'x-api-key: <your_api_key>' \
-      --data '{
-        "name": "Image Renders (Peak)",
-        "type": "metered",
-        "unit_singular": "image",
-        "unit_plural": "images",
-        "meter": {
-          "name": "Image Renders (Peak)",
-          "event_name": "image_render",
-          "aggregation": { "type": "SUM", "field": "images" },
-          "filter_expression": "event.hour >= 14 && event.hour < 22",
-          "reset_usage": "BILLING_PERIOD"
-        }
-      }'
-    ```
+    <Tabs>
+      <Tab title="Dashboard">
+        1. Go to **Product catalog → Features** and click **New feature**.
+        2. Enter the name `Image Renders (Peak)` and select **Metered**.
+        3. Set **Event name** to `image_render`.
+        4. Under **Event filters**, click **Add expression** and enter `event.hour >= 14 && event.hour < 22`.
+        5. Set **Aggregation** to **Sum** and **Event field** to `images`, then click **Create feature**.
 
-    ```bash
-    curl --request POST \
-      --url https://api.cloud.flexprice.io/v1/features \
-      --header 'Content-Type: application/json' \
-      --header 'x-api-key: <your_api_key>' \
-      --data '{
-        "name": "Image Renders (Off-Peak)",
-        "type": "metered",
-        "unit_singular": "image",
-        "unit_plural": "images",
-        "meter": {
-          "name": "Image Renders (Off-Peak)",
-          "event_name": "image_render",
-          "aggregation": { "type": "SUM", "field": "images" },
-          "filter_expression": "!(event.hour >= 14 && event.hour < 22)",
-          "reset_usage": "BILLING_PERIOD"
-        }
-      }'
-    ```
+        Do the same for `Image Renders (Off-Peak)`, with the expression `!(event.hour >= 14 && event.hour < 22)`:
 
-    Each response has a `meter_id`. You need both in the next step.
+        <Frame>
+          ![Form of the off-peak feature: event name image_render, the off-peak expression, and a sum of the images field](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/off-peak-feature.png)
+        </Frame>
+      </Tab>
+      <Tab title="API">
+        ```bash
+        curl --request POST \
+          --url https://api.cloud.flexprice.io/v1/features \
+          --header 'Content-Type: application/json' \
+          --header 'x-api-key: <your_api_key>' \
+          --data '{
+            "name": "Image Renders (Peak)",
+            "type": "metered",
+            "unit_singular": "image",
+            "unit_plural": "images",
+            "meter": {
+              "name": "Image Renders (Peak)",
+              "event_name": "image_render",
+              "aggregation": { "type": "SUM", "field": "images" },
+              "filter_expression": "event.hour >= 14 && event.hour < 22",
+              "reset_usage": "BILLING_PERIOD"
+            }
+          }'
+        ```
 
-    In the dashboard, go to **Product catalog → Features → New feature** and click **Add expression** under **Event filters**.
+        ```bash
+        curl --request POST \
+          --url https://api.cloud.flexprice.io/v1/features \
+          --header 'Content-Type: application/json' \
+          --header 'x-api-key: <your_api_key>' \
+          --data '{
+            "name": "Image Renders (Off-Peak)",
+            "type": "metered",
+            "unit_singular": "image",
+            "unit_plural": "images",
+            "meter": {
+              "name": "Image Renders (Off-Peak)",
+              "event_name": "image_render",
+              "aggregation": { "type": "SUM", "field": "images" },
+              "filter_expression": "!(event.hour >= 14 && event.hour < 22)",
+              "reset_usage": "BILLING_PERIOD"
+            }
+          }'
+        ```
+
+        Each response has a `meter_id`. You need both in the next step.
+      </Tab>
+    </Tabs>
   </Step>
 
   <Step title="Price each feature on the plan">
-    Add one usage price for each `meter_id` to the same plan:
+    Add one usage price for each feature to the same plan.
 
-    ```bash
-    curl --request POST \
-      --url https://api.cloud.flexprice.io/v1/prices \
-      --header 'Content-Type: application/json' \
-      --header 'x-api-key: <your_api_key>' \
-      --data '{
-        "entity_type": "PLAN",
-        "entity_id": "<plan_id>",
-        "type": "USAGE",
-        "meter_id": "<peak_meter_id>",
-        "price_unit_type": "FIAT",
-        "currency": "usd",
-        "amount": "0.04",
-        "billing_model": "FLAT_FEE",
-        "billing_period": "MONTHLY",
-        "billing_period_count": 1,
-        "invoice_cadence": "ARREAR"
-      }'
-    ```
+    <Tabs>
+      <Tab title="Dashboard">
+        1. Go to **Product catalog → Plans** and open the plan.
+        2. Click **Add charge**, select **Usage** and click **Continue**.
+        3. Under **Metered feature**, pick the peak feature. Each feature shows its expression under its name.
 
-    Repeat it with the off-peak `meter_id` and `"amount": "0.02"`.
+           <Frame>
+             ![Add charge form with the peak and the off-peak feature in the Metered feature list, each with its expression](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/usage-charge.png)
+           </Frame>
 
-    In the dashboard, add two usage charges to the plan. The feature picker shows each feature's expression under its name.
+        4. Keep **Flat fee**, set the amount to `0.04` and click **Create charge**.
+        5. Add a second charge for the off-peak feature with the amount `0.02`.
+
+        The plan now has both charges:
+
+        <Frame>
+          ![Charges on the plan: one for Image Renders (Off-Peak) and one for Image Renders (Peak), each with its own price](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/plan-charges.png)
+        </Frame>
+      </Tab>
+      <Tab title="API">
+        Create the peak price with the peak feature's `meter_id`:
+
+        ```bash
+        curl --request POST \
+          --url https://api.cloud.flexprice.io/v1/prices \
+          --header 'Content-Type: application/json' \
+          --header 'x-api-key: <your_api_key>' \
+          --data '{
+            "entity_type": "PLAN",
+            "entity_id": "<plan_id>",
+            "type": "USAGE",
+            "meter_id": "<peak_meter_id>",
+            "price_unit_type": "FIAT",
+            "currency": "usd",
+            "amount": "0.04",
+            "billing_model": "FLAT_FEE",
+            "billing_period": "MONTHLY",
+            "billing_period_count": 1,
+            "invoice_cadence": "ARREAR"
+          }'
+        ```
+
+        Repeat it with the off-peak `meter_id` and `"amount": "0.02"`.
+      </Tab>
+    </Tabs>
   </Step>
 
   <Step title="Put customers on the plan">
-    A plan's prices charge only the customers who have a subscription to it. For a new customer, [create a subscription](/api-reference/subscriptions/create-subscription) with the plan, the `usd` currency and the `MONTHLY` billing period, which match the two prices.
+    A plan's prices charge only the customers who have a subscription to it. New customers need a subscription. Customers who are already on the plan need a sync, which adds the two charges to their subscriptions.
 
-    For customers who are already on the plan, run [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices). It adds the two charges to their subscriptions.
+    <Tabs>
+      <Tab title="Dashboard">
+        **New customers:** go to **Subscriptions**, click **New subscription**, and select the customer and the plan. Check that **Billing period** is **Monthly** and **Currency** is **USD**, which match the two prices. Go through the remaining steps and click **Create subscription**.
+
+        <Frame>
+          ![New subscription with the customer Example Studio, the plan Image API, a monthly billing period and USD](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/new-subscription.png)
+        </Frame>
+
+        **Customers already on the plan:** open the plan's **⋯** menu and select **Sync to subscriptions**. The **Price sync** tab shows the progress.
+
+        <Frame>
+          ![Menu of the plan with Sync to subscriptions, above Edit details, Duplicate plan and Archive plan](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/sync-menu.png)
+        </Frame>
+      </Tab>
+      <Tab title="API">
+        **New customers:** [create a subscription](/api-reference/subscriptions/create-subscription) with the plan, the `usd` currency and the `MONTHLY` billing period, which match the two prices.
+
+        **Customers already on the plan:** run [Synchronize plan prices](/api-reference/plans/synchronize-plan-prices).
+      </Tab>
+    </Tabs>
   </Step>
 
   <Step title="Send events as before">
@@ -138,7 +198,15 @@ The invoice has one line for each feature, so the customer sees how much of thei
   </Step>
 
   <Step title="Check both sides of a boundary">
-    Before you go live, subscribe a test customer to the plan. Send one event just before peak starts and one just after, both with a `timestamp` later than the start of the subscription and of the two prices. Confirm that the first counts as off-peak and the second as peak. See [Checking which events count](/docs/product-catalogue/features/filter-expression#checking-which-events-count).
+    Before you go live, subscribe a test customer to the plan. Send one event just before peak starts and one just after, both with a `timestamp` later than the start of the subscription and of the two prices.
+
+    Go to **Developers → Events debugger** and click each event. The first must show the off-peak feature under **Processed usage**, and the second the peak one:
+
+    <Frame>
+      ![An image_render event at 14:00 UTC, counted by the feature Image Renders (Peak) with a quantity of 20](/images/docs/cookbooks/billing-recipes/peak-off-peak-pricing/event-trace.png)
+    </Frame>
+
+    The dashboard shows times in your computer's time zone, so 14:00 UTC can appear as another hour. To check with the API, or when an event isn't counted, see [Checking which events count](/docs/product-catalogue/features/filter-expression#checking-which-events-count).
   </Step>
 </Steps>
 
@@ -207,7 +275,7 @@ Send `seconds` as a number on every event. An event without it, or with the numb
 
 ## Move Peak to Other Hours
 
-Edit both features. A change reaches new events within 10 minutes, and usage already counted keeps its price.
+[Edit the expression](/docs/product-catalogue/features/filter-expression#changing-or-removing-an-expression) of both features. A change reaches new events within 10 minutes, and usage already counted keeps its price.
 
 In those 10 minutes, an event can count in both features or in neither, because each feature picks up its change at its own moment. To switch both at the same instant, save the new hours ahead of time with the date in the expression. This one moves peak an hour earlier on April 1:
 
