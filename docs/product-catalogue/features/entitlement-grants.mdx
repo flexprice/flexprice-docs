@@ -105,7 +105,13 @@ This is how you remove a ceiling from a metered entitlement. Use it in place of 
 **Window starts** decides how each new window is anchored:
 
 - **On first use** (`first_usage`) starts the window at the customer's first event past the covered range. An event at 2:07 opens a window that runs 2:07 to 7:07 for a five-hour allowance, so each customer's windows follow their own activity.
-- **Calendar boundary** (`unit_start`) rounds the start down to the hour, day or week. That same event at 2:07 opens a window running 2:00 to 7:00. Use it when every customer should see the allowance reset on the clock.
+- **Calendar boundary** (`unit_start`) rounds the start down to the start of the hour, day or week (Monday) that contains the event. Boundaries follow the subscription's timezone, which comes from the [customer's timezone](/docs/customers/timezone-aware-billing). For a daily allowance on a subscription that started at midnight IST, an event at 14:30 IST opens a window running from 00:00 IST to 00:00 IST the next day. A cadence of several units, such as every 5 hours, counts its units from the boundary at or before the billing period start.
+
+A calendar boundary window never starts before the billing period starts or before the previous window ends, and it always runs for the full cadence. Windows reset on the clock from the first one only when the subscription starts on a boundary:
+
+- On a subscription that starts at 16:48 IST, the first daily window runs from 16:48 IST to 16:48 IST the next day, not from midnight.
+- When usage continues, each later window starts where the previous one ended, so the windows keep the 16:48 offset.
+- The windows line up with midnight again only after a quiet stretch. If no usage arrives between the end of one window and the next midnight, the next window starts at midnight on the day usage resumes.
 
 The setting applies only to fixed cadences. An allowance that resets every billing period always runs with the subscription cycle.
 
