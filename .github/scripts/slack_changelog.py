@@ -63,10 +63,10 @@ def wait_until_published(anchor):
 
 
 def send_to_slack(payload, anchor):
-    webhook = os.environ.get("SLACK_WORKFLOW_WEBHOOK_URL", "")
+    webhook = os.environ.get("SLACK_CHANGELOG_WORKFLOW_HOOK", "")
     target = urlsplit(webhook)
     if target.scheme != "https" or target.netloc != "hooks.slack.com":
-        raise SystemExit("Set SLACK_WORKFLOW_WEBHOOK_URL to the Slack workflow webhook.")
+        raise SystemExit("Set SLACK_CHANGELOG_WORKFLOW_HOOK to the Slack workflow webhook.")
     if not target.path.startswith("/triggers/"):
         raise SystemExit("Use the webhook URL from Slack Workflow Builder.")
 
