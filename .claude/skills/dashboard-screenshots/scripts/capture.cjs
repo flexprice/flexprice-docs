@@ -79,7 +79,7 @@ const KNOWN_PORTAL_WARNINGS = ['Encountered a script tag while rendering React c
 		args: [`--host-resolver-rules=MAP ${EXAMPLE.apiHost} 127.0.0.1:9`],
 	});
 	try {
-		const context = await browser.newContext({ serviceWorkers: 'block', viewport: scenario.viewport || { width: 1470, height: 940 }, deviceScaleFactor: 2 });
+		const context = await browser.newContext({ serviceWorkers: 'block', viewport: scenario.viewport || { width: 1470, height: 940 }, deviceScaleFactor: 2, timezoneId: scenario.timezone });
 		await context.addInitScript(
 			({ user, environmentId }) => {
 				localStorage.setItem('flexprice.session', JSON.stringify({ token: 'docs-preview-placeholder', userId: user.id, tenantId: user.tenant.id }));
@@ -99,6 +99,8 @@ const KNOWN_PORTAL_WARNINGS = ['Encountered a script tag while rendering React c
 		page.on('console', (m) => {
 			if (m.type() !== 'error') return;
 			const message = m.text();
+			// Errors the scenario causes on purpose, such as a refused save.
+			if ((scenario.expectedErrors || []).some((prefix) => message.startsWith(prefix))) return;
 			(KNOWN_PORTAL_WARNINGS.some((prefix) => message.startsWith(prefix)) ? ignoredWarnings : consoleErrors).push(message);
 		});
 		page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + String(e).slice(0, 300)));
@@ -132,7 +134,9 @@ const KNOWN_PORTAL_WARNINGS = ['Encountered a script tag while rendering React c
 			// shot('name', { fitTo: locator })   a whole page taller than the window: everything is
 			//   scrolled to the top and the window ends 64px below that element (a form's Save button)
 			// shot('name', { fitDrawer: true })  grows the window to fit the open sheet
-			async shot(name, { clipTo, padding = 16, fitDrawer = false, fitTo } = {}) {
+			// shot('name', { cropTo: locator })  only that element, or the area around a list of elements.
+			//   Add fitTo when it is taller than the window or below the fold
+			async shot(name, { clipTo, cropTo, padding = 16, fitDrawer = false, fitTo } = {}) {
 				for (const close of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) await close.click();
 				const file = path.join(OUT, name + '.png');
 				const before = page.viewportSize();
@@ -163,6 +167,14 @@ const KNOWN_PORTAL_WARNINGS = ['Encountered a script tag while rendering React c
 				if (clipTo) {
 					const box = await clipTo.boundingBox();
 					clip = { x: 0, y: 0, width: page.viewportSize().width, height: Math.ceil(box.y + box.height + padding) };
+				}
+				if (cropTo) {
+					const boxes = await Promise.all([cropTo].flat().map((l) => l.boundingBox()));
+					const x = Math.min(...boxes.map((b) => b.x)) - padding;
+					const y = Math.min(...boxes.map((b) => b.y)) - padding;
+					const right = Math.max(...boxes.map((b) => b.x + b.width)) + padding;
+					const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + padding;
+					clip = { x, y, width: right - x, height: bottom - y };
 				}
 				await page.screenshot({ path: file, clip });
 				if (resized) await page.setViewportSize(before);

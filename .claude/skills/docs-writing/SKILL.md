@@ -193,6 +193,8 @@ Use `horizontal={true}` for inline card links at the bottom of a page.
 </Frame>
 ```
 
+When a step can be done in the dashboard, show it there with a screenshot as well as with curl: `<Tabs>` with a **Dashboard** tab first and an **API** tab second, as in `docs/subscriptions/workflows/pause-and-resume.mdx`. Use the `dashboard-screenshots` skill to capture the images.
+
 Only include `<Frame>` blocks when actual screenshots exist in the repo at the referenced path. **Do not include placeholder image references** — broken image links will fail the `mint broken-links` check.
 
 ---
@@ -382,6 +384,7 @@ The `.claude/launch.json` in this repo is configured to use this exact path. Use
 - [ ] Page is added to `docs.json` in the correct group
 - [ ] Every renamed, moved or deleted page file has a redirect in `redirect.json`
 - [ ] No em dashes: `grep -n "—" docs/path/to/page.mdx` returns nothing
+- [ ] Every step that the dashboard supports has a dashboard version with a screenshot, not only curl
 - [ ] No `<Frame>` blocks reference images that don't exist in the repo
 - [ ] `mint broken-links` passes with no new errors
 - [ ] `mint validate` passes (the pre-existing `Callout.tsx` warning is acceptable)
