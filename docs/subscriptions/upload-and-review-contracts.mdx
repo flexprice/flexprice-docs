@@ -31,19 +31,28 @@ Save a step with `PUT /v1/contracts/{id}/review/{step}`. The step determines whi
 
 | Step | What you review |
 |------|-----------------|
-| `overview` | Contract type, name, value, and currency |
-| `customer` | Customer details and whether to use an existing customer or record a new-customer decision |
-| `charges` | Fixed fees, product decisions, and charges to add or remove |
-| `promises` | Performance obligations and how to recognize their revenue |
-| `terms` | Effective date, term length, and other billing terms |
+| `overview` | Customer choice, contract name, value, currency, start date, and duration |
+| `products` | Fixed charges, amounts, and which products to use or create |
+| `invoicing` | Billing frequency, timing, and payment terms |
+| `revenue` | Performance obligations, service dates, and recognition methods |
 
-Use `values` to set terms by their paths and `confirmed` to replace the set of confirmed paths for that step. Omit `confirmed` to leave those confirmations unchanged. For example, if the review includes a first charge and you have verified its amount, save that value and confirm it:
+The API also accepts the earlier `customer`, `charges`, `promises`, and `terms` steps. If the agreement doesn't specify a start date, check whether Flexprice used the signed date. Confirm or correct that date in `overview`.
+
+Use `values` to set terms by their paths. Each save adds the paths in `confirmed` to earlier confirmations rather than replacing them. For example, if the review includes a first charge and you have verified its amount, save that value and confirm it:
 
 ```bash
-curl --request PUT "https://us.api.flexprice.io/v1/contracts/<CONTRACT_ID>/review/charges" \
+curl --request PUT "https://us.api.flexprice.io/v1/contracts/<CONTRACT_ID>/review/products" \
   --header "x-api-key: <API_KEY>" \
   --header "Content-Type: application/json" \
   --data '{"values":{"charges[0].amount":"1200"},"confirmed":["charges[0].amount"]}'
 ```
 
-The response returns the updated working copy. When you are ready to set up billing separately, see [Subscriptions Best Practices](/docs/core-concepts/subscriptions).
+## Check the draft before activation
+
+The review response includes `checks` for discrepancies such as charges that don't add up to the contract value. Each check identifies a step, field path, and message.
+
+Use `GET /v1/contracts/{id}/validations` to find what still blocks creation from the saved review. Each entry in `validations` identifies the `stage` and `path` to revisit. For `needs_review`, confirm or change the value. For `invalid`, correct the problem described in `message`.
+
+Use `GET /v1/contracts/{id}/schedules` to preview invoices and monthly invoicing, recognized revenue, and ARR without billing the customer. Amounts exclude tax. If the schedule is empty, check the term dates, prices, and billing frequencies. A populated schedule does not mean all validations have passed.
+
+When the draft is ready, [complete it from the saved review or supply your own charges](/docs/subscriptions/complete-draft-contract).

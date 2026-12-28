@@ -238,7 +238,20 @@ For example, a commitment reserves 3 units per hour. A daily point with `"commit
 
 Use [Update commitment](/api-reference/commitments/update-commitment) to change `name`, `invoice_label`, `invoice_description` or `metadata`. The new label and description apply to invoices generated afterwards.
 
-If the commitment has no product, send `product_id` to `PUT /v1/commitments/{id}` with a published product's ID. Once assigned, you can't replace or clear it. Sending an empty string leaves the association unchanged.
+If the commitment has no product, send a published product's `product_id` to `PUT /v1/commitments/{id}`. This endpoint can't replace or clear an existing product. An empty string leaves the association unchanged.
+
+To move a commitment to another product, send the following body to `POST /v1/products/{id}/change` using the **destination** product ID:
+
+```json
+{
+  "commitment_ids": ["cmt_example"],
+  "preview": true
+}
+```
+
+Check `movements` for affected invoices and subscriptions. Omit `preview` to apply the change. Flexprice returns a `workflow_id` and updates product attribution on past invoice and journal lines in the background.
+
+The change endpoint accepts one assigned item at a time. For items without a product, use `POST /v1/products/{id}/assign` instead. It accepts multiple IDs in `commitment_ids`, `feature_ids`, or `price_ids` and also supports previews. You can't move a charge tied directly to a contract.
 
 You can't change the scope, value, prices, dates, binding or collection method. To end a commitment early, terminate it instead of sending `end_date`.
 

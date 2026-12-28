@@ -23,9 +23,28 @@ That means the reported amount already accounts for:
 
 The amount is reported in cents against your single usage dimension. With the dimension priced at `$0.01` per unit, AWS multiplies it back into the exact amount, down to the cent. See [Create Your AWS Marketplace Listing](/integrations/marketplace-integration/aws/connection-setup#step-1-create-your-aws-marketplace-listing).
 
-<Info>
-  Flexprice reports usage to AWS on a recurring schedule. Do not expect usage to appear in AWS immediately after it happens in Flexprice.
-</Info>
+## Choose a reporting window
+
+By default, `STANDARD` reports usage in six-hour windows. Each scheduled run closes a window that ended four hours earlier to allow time for events to arrive.
+
+To group usage by UTC day instead, add this top-level `metadata` field to the [AWS connection request](/integrations/marketplace-integration/aws/connection-setup):
+
+```json
+{
+  "metadata": {
+    "marketplace_config": {
+      "policy": "DAILY",
+      "final_flush_delay_minutes": 15
+    }
+  }
+}
+```
+
+With `DAILY`, each scheduled run recalculates the previous UTC day, excluding usage before agreement registration. Flexprice records only increases, counting pending reports as well as accepted ones. For example, if the first run records $10 and late events bring the same day's total to $12, the next run for that day records $2. A lower total doesn't generate a negative adjustment.
+
+<Warning>
+  Choose the policy before registering agreements. Switching windows on a live connection can report the same usage twice. If you map a subscription to multiple connections, use the same policy on each.
+</Warning>
 
 ## Where Usage Appears in AWS
 
@@ -62,6 +81,10 @@ To detect these events, subscribe to your product's AWS Marketplace notification
 ## Final Usage When an Agreement Ends
 
 AWS gives a window of about **one hour** after an agreement ends to submit its final metering record.
+
+With `DAILY`, Flexprice waits until the configured delay after `cancel_at` to allow late events to arrive. The default is 30 minutes. Set `final_flush_delay_minutes` to a whole number from 0 to 30. The final record combines any unrecorded increase for the previous UTC day with usage on the cancellation day before the cutoff. Retries reuse that record.
+
+With `STANDARD`, final reporting starts without a delay. Omit the delay field or set it to 0.
 
 <Warning>
   Use the timestamp from the AWS notification, not the time you process it. Flexprice reports the final usage against `cancel_at`, and a timestamp after the agreement ended falls outside the window AWS will accept.
