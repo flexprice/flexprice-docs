@@ -1,0 +1,196 @@
+---
+title: "Can Flexprice Handle Snyk's Pricing?"
+sidebarTitle: "Snyk Pricing"
+description: "Model Snyk's Free plan allowance for Snyk Code in Flexprice"
+---
+
+Snyk Free includes 100 Snyk Code tests each month. A team running multiple security tools needs to know how many Code tests remain after a build. Track those tests separately so a dependency check leaves the Code balance intact.
+
+<Frame caption="Snyk small team subscriptions from the official site, 2026-12-29. Modeled here: Free plan allowance for Snyk Code.">
+  <img src="/images/pricing-teardowns/snyk/snyk-2026-12-29.png" alt="Snyk Free at $0 per month and Team starting at $25 per month" />
+</Frame>
+
+<Frame caption="Snyk project and test allowances from the official site, 2026-12-29. Modeled here: Free plan allowance for Snyk Code.">
+  <img src="/images/pricing-teardowns/snyk/snyk-rates-2026-12-29.png" alt="Comparison of Free and Team showing 100 and 1,000 monthly Snyk Code tests respectively" />
+</Frame>
+
+[View the official pricing page](https://snyk.io/plans/).
+
+This example covers Snyk Code tests on the Free small team plan within the five-project limit.
+
+The worked bill excludes other security products, Team subscriptions, enterprise credits and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Application security |
+| Buyer | Developers scanning source code |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly test allowance by product |
+
+## What Snyk charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free subscription | $0 per month | Use one zero-dollar monthly price |
+| Projects | Five on Free | Check project count before importing |
+| Snyk Code | 100 tests per month | Grant 100 units to a dedicated meter |
+
+## Design takeaways
+
+1. **Measure tests separately from findings.** A repository scan can surface several vulnerabilities. Use the counted test total as the meter input so the number of findings cannot change the balance. [Published terms](https://docs.snyk.io/snyk-data-and-governance/what-counts-as-a-test).
+2. **Track projects separately.** The project limit controls what the team can import. The monthly allowance controls how often it can test. Check project capacity in the application before a scan consumes any quota. [Published terms](https://snyk.io/plans/).
+
+## How Snyk's pricing maps to Flexprice
+
+| Snyk concept | Flexprice configuration |
+| --- | --- |
+| Snyk Code tests | Monthly SUM of `code_tests` with a 100-unit quantity grant |
+| Snyk Free | Fixed monthly price of $0.00 USD in advance |
+
+Use the count from Snyk Code usage reporting after applying its test rules. Send each batch once and keep Open Source, Container and IaC tests out of this event.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Snyk Free plan allowance for Snyk Code example",
+  "lookup_key": "snyk_pricing_example",
+  "description": "Snyk Code tests on the Free small team plan within the five-project limit"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Snyk Code tests**
+
+```json
+{
+  "name": "Snyk Code tests",
+  "lookup_key": "snyk_code_summary_code_tests",
+  "type": "metered",
+  "meter": {
+    "name": "Snyk Code tests",
+    "event_name": "snyk_code_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "code_tests"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Snyk Code tests**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_snyk_example",
+  "feature_id": "feat_snyk_code_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "100",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Snyk Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_snyk_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Snyk Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_snyk_example",
+  "plan_id": "plan_snyk_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_snyk_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Snyk Code tests**
+
+```json
+{
+  "event_name": "snyk_code_summary",
+  "event_id": "evt_snyk_code_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_snyk_example",
+  "properties": {
+    "code_tests": "64"
+  }
+}
+```
+
+## Worked bill
+
+A team with three projects records 64 counted Code tests and 12 Open Source tests. Report 64 to the Code meter. The remaining balance is 100 − 64 = 36 Code tests. The Free subscription costs **$0.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends. The example uses a zero-dollar advance price and a January test window. No payment is due. Enforce limits in the application before accepting work, since reporting events is asynchronous.
+
+## Pricing sources
+
+- Free costs $0 per month and includes five projects and 100 Snyk Code tests per month. [Snyk plan comparison](https://snyk.io/plans/).
+- Snyk tracks tests by product and measures Snyk Code scans by repository. [Snyk test counting guide](https://docs.snyk.io/snyk-data-and-governance/what-counts-as-a-test).
+
+Pricing checked on 2026-12-29.
+
+## Related guide
+
+[GitHub pricing](/cookbooks/pricing-teardowns/github-pricing)

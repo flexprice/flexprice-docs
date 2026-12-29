@@ -1,0 +1,137 @@
+---
+title: "Can Flexprice Handle Pylon's Pricing?"
+sidebarTitle: "Pylon Pricing"
+description: "Model Pylon's annual Professional seats in Flexprice"
+---
+
+Pylon quotes Professional at $89 per seat per month on an annual contract. To model a single annual invoice, convert that monthly rate into a yearly price per seat and set the number of paid seats on the subscription.
+
+<Frame caption="Pylon annual contract seat options from the official site, 2026-12-29. Modeled here: annual Professional seats.">
+  <img src="/images/pricing-teardowns/pylon/pylon-2026-12-29.png" alt="Pylon Professional at $89 and Advanced at $139 per seat per month alongside Enterprise and credit footnotes" />
+</Frame>
+
+[View the official pricing page](https://www.usepylon.com/pricing).
+
+This example covers six paid Professional seats for a full year at list price, assuming the order form provides for one invoice in advance.
+
+The worked bill excludes AI credits, seat changes, add-ons, discounts, other plans and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Subscription |
+| Industry | Customer support software |
+| Buyer | B2B support teams |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Monthly seat rate on an annual contract |
+
+## What Pylon charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Professional | $89 per seat per month on an annual contract | Set the annual unit amount to $1,068 |
+| Credit usage | Starred features require credits | Keep consumption outside the seat fee |
+| Invoice terms | Payment due 30 days after receipt unless otherwise agreed | Confirm the schedule on the order form |
+
+## Design takeaways
+
+1. **Preserve the seat quantity.** A single price for the whole team hides the cost of another seat. Keeping the unit annual makes the quantity and yearly subtotal easy to reconcile. [Published terms](https://www.usepylon.com/pricing).
+2. **Check the order form before invoicing.** The payment deadline runs from receipt. It does not establish the invoice issue date. The example assumes an invoice at the start of the term. [Published terms](https://www.usepylon.com/legal/terms).
+
+## How Pylon's pricing maps to Flexprice
+
+| Pylon concept | Flexprice configuration |
+| --- | --- |
+| Professional annual seat | Fixed annual price of $1,068.00 USD in advance |
+
+Set the price to 12 × $89 = $1,068 per year. Use the returned price ID in both `include_price_ids` and `override_line_items` and set the quantity to six. The example calculates the opening amount only. Apply the agreed payment deadline separately.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Pylon annual Professional seats example",
+  "lookup_key": "pylon_pricing_example",
+  "description": "six paid Professional seats for a full year at list price, assuming the order form provides for one invoice in advance"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full 2027 test year. If you choose a different year, set both the price and subscription to start at midnight UTC on the first day of the same upcoming year.
+
+**Professional annual seat**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_pylon_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "display_name": "Professional annual seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "1068.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following year to limit the test to one subscription period. If you move the test to another year, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_pylon_example",
+  "plan_id": "plan_pylon_example",
+  "currency": "usd",
+  "billing_period": "ANNUAL",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_pylon_professional_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2028-01-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_pylon_professional_example",
+      "quantity": "6"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Six seats have a monthly equivalent of 6 × $89 = $534. The opening invoice for 2027 is 6 × $1,068 = **$6,408.00**. The subscription ends on January 1, 2028.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Professional costs $89 per seat per month on an annual contract and the starred capabilities require credits. [Pylon seat pricing](https://www.usepylon.com/pricing).
+- The order form sets the fees and payment terms. By default, invoices are payable within 30 days of receipt. [Pylon terms of service](https://www.usepylon.com/legal/terms).
+
+Pricing checked on 2026-12-29.
+
+## Related guide
+
+[Intercom pricing](/cookbooks/pricing-teardowns/intercom-pricing)
