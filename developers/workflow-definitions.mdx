@@ -1,6 +1,6 @@
 ---
 title: "Workflow Definitions"
-description: "Validate and version a sequence of actions through the workflow API"
+description: "Save a workflow definition, run its current version, and check each step's result"
 ---
 
 A workflow definition describes the inputs and ordered steps of a workflow. Saving a definition validates it without running the actions. These endpoints are available only in regions where workflows are enabled.
@@ -36,6 +36,40 @@ Send `POST /v1/workflows/definitions` with a unique `lookup_key`. You need write
 ```
 
 Only the `manual` trigger is supported. The `$ref` passes the declared input to the action. A later step can refer to the returned customer ID with `{"$ref": "steps.customer.output.customer_id"}`. Give each step a unique ID and reference only earlier steps.
+
+## Run the saved workflow
+
+Send `POST /v1/workflows/runs` with either `workflow_definition_lookup_key` or `workflow_definition_id`, not both. You need workflow run write access and write access to every resource the steps use. This request finds or creates a customer using the definition above:
+
+```json
+{
+  "workflow_definition_lookup_key": "customer_onboarding",
+  "idempotency_key": "onboard-acme-001",
+  "input": {"external_customer_id": "acme-001"}
+}
+```
+
+A new run returns `202 Accepted` and uses the current version. Save the returned `id`. If the request times out, retry with the same `idempotency_key` (up to 255 characters). Reusing the key for that definition returns the original run with `200 OK`, even if you changed the input or saved a new version. Use a new key for a new run.
+
+### Check the result
+
+With workflow run read access, call `GET /v1/workflows/runs/{id}?expand=workflow_definition`. Check `workflow_definition.version` for the version the run used.
+
+* `queued` or `running`: Check again later.
+* `completed`: Look up each step by ID in `output`. For this example, read `output.customer.output.customer_id`.
+* `failed`: Check `error.message` and, when present, `error.step_id`.
+
+To find failed runs, send `POST /v1/workflows/runs/search` with `{"status":["failed"]}`. Add `workflow_definition_id` to narrow the search. You can also [subscribe to run outcomes](/developers/webhooks/event-catalog#workflow-run-events).
+
+## Put the customer on a plan
+
+To add a subscription step after `customer`, use the `change_plan` action. Pass `{"$ref":"steps.customer.output.customer_id"}` as `customer_id`. Also supply `plan_id`, `proration_behavior`, `currency`, and `billing_period`. The last two apply only when creating a subscription.
+
+* If the customer has no billable subscription, the step creates one.
+* If the customer has one eligible subscription, the step changes its plan or keeps it if it's already on the target plan. The default is `change_at: immediate`. For a change at renewal, use `change_at: end_of_period` with `proration_behavior: none`.
+* If the customer has multiple active, trialing, paused, or incomplete subscriptions, the step fails rather than choosing one. A paused or incomplete subscription, a scheduled pause, a pending cancellation, or a scheduled change to a different target also blocks the step.
+
+The step returns `subscription_id`. A successful scheduled change doesn't mean the new plan is already in effect.
 
 ## Manage versions
 

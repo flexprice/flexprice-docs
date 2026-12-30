@@ -303,9 +303,10 @@ Credit grants held pending activation are applied automatically when the subscri
 
 **Trial → paid conversion:**
 
+* `subscription.updated` when the subscription moves from `trialing` to `incomplete` at trial end. Each inherited child that makes the same transition gets its own event. Wait for activation before granting paid access.
 * `subscription.activated` when the subscription becomes active after trial conversion. If the parent activates inherited subscriptions at the same time, Flexprice sends a separate event for each child it activates.
-- Raised after **`SUBSCRIPTION_TRIAL_END`** settles (**paid**) **or** auto-completes at **`amount_due = 0`** (no PSP event required).
-- **`SUBSCRIPTION_TRIAL_START`** emits **no** **`subscription.activated`**. **`subscription_status`** remains **`trialing`** until **`SUBSCRIPTION_TRIAL_END`** finishes, even if the opening invoice shows **`payment_status: SUCCEEDED`**.
+* Activation follows settlement of `SUBSCRIPTION_TRIAL_END` or automatic completion when `amount_due` is zero.
+* Paying the `SUBSCRIPTION_TRIAL_START` invoice leaves the subscription in `trialing` and doesn't trigger `subscription.activated`.
 
 <Note>
   There is no dedicated **`subscription.trialing`**,
