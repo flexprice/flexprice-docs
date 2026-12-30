@@ -1,0 +1,196 @@
+---
+title: "Can Flexprice Handle Mailchimp's Pricing?"
+sidebarTitle: "Mailchimp Pricing"
+description: "Model Mailchimp's Free email sending limits in Flexprice"
+---
+
+Mailchimp Free gives a sender 500 emails per month, with a daily limit of 250. A campaign can fit the monthly budget and still be too large to send today. Model the monthly allowance in Flexprice and check the daily count and audience size in the sending application.
+
+<Frame caption="Mailchimp Marketing plans for the selected contact range from the official site, 2026-12-29. Modeled here: Free email sending limits.">
+  <img src="/images/pricing-teardowns/mailchimp/mailchimp-2026-12-29.png" alt="Mailchimp Free alongside Premium, Standard and Essentials with the contact selector and feature comparison" />
+</Frame>
+
+<Frame caption="Mailchimp Free plan limits from the official site, 2026-12-29. Modeled here: Free email sending limits.">
+  <img src="/images/pricing-teardowns/mailchimp/mailchimp-rates-2026-12-29.png" alt="Mailchimp Free includes 250 contacts, 500 sends per month and 250 sends per day" />
+</Frame>
+
+[View the official pricing page](https://mailchimp.com/pricing/marketing/). [View the Free plan limits](https://mailchimp.com/help/about-mailchimp-pricing-plans/).
+
+This example covers one Free Marketing account with a single audience and ordinary email campaigns.
+
+The worked bill excludes paid plans, trials, SMS, transactional and test emails and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Email marketing |
+| Buyer | Marketers growing an audience |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly email allowance with daily and contact limits |
+
+## What Mailchimp charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Audience | Up to 250 contacts | Check the contact total before sending |
+| Monthly allowance | 500 sends | Grant 500 units for the month |
+| Daily limit | 250 sends | Maintain a separate daily counter |
+
+## Design takeaways
+
+1. **Count individual sends.** One campaign addressed to 200 people uses 200 sends. Feed the number of individual sends into a SUM meter so a large campaign consumes its full share. [Published terms](https://mailchimp.com/help/about-mailchimp-pricing-plans/).
+2. **Check both windows before sending.** Tomorrow the daily allowance opens again, but sends from today still count toward the month. Reserve capacity in both windows before dispatching a campaign. [Published terms](https://mailchimp.com/help/about-mailchimp-pricing-plans/).
+
+## How Mailchimp's pricing maps to Flexprice
+
+| Mailchimp concept | Flexprice configuration |
+| --- | --- |
+| Individual email sends | Monthly SUM of `sends` with a 500-unit quantity grant |
+| Marketing Free | Fixed monthly price of $0.00 USD in advance |
+
+Check the stored contact total, including unsubscribed and non-subscribed contacts. The pricing headline says “Under 250” and the plan guide explicitly includes 250. Use the guide’s inclusive limit. If the audience exceeds it, pause sending. Report actual sends once after dispatch.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Mailchimp Free email sending limits example",
+  "lookup_key": "mailchimp_pricing_example",
+  "description": "one Free Marketing account with a single audience and ordinary email campaigns"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Individual email sends**
+
+```json
+{
+  "name": "Individual email sends",
+  "lookup_key": "mailchimp_email_summary_sends",
+  "type": "metered",
+  "meter": {
+    "name": "Individual email sends",
+    "event_name": "mailchimp_email_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "sends"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Individual email sends**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mailchimp_example",
+  "feature_id": "feat_mailchimp_email_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "500",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Marketing Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mailchimp_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Marketing Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_mailchimp_example",
+  "plan_id": "plan_mailchimp_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_mailchimp_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Individual email sends**
+
+```json
+{
+  "event_name": "mailchimp_email_summary",
+  "event_id": "evt_mailchimp_email_202701",
+  "timestamp": "2027-01-26T18:00:00Z",
+  "external_customer_id": "account_mailchimp_example",
+  "properties": {
+    "sends": "380"
+  }
+}
+```
+
+## Worked bill
+
+An account with 220 subscribed contacts sends to 200 people on Monday, January 25 and 180 on Tuesday, January 26. Report 380 sends. The month has 500 − 380 = 120 left and Tuesday has 250 − 180 = 70 left. A follow-up to 90 recipients fits on Wednesday if nothing else goes out. The two completed campaigns cost **$0.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends. The example uses a zero-dollar advance price and a January test window. No payment is due. Enforce limits in the application before accepting work, since reporting events is asynchronous.
+
+## Pricing sources
+
+- Free pauses sending when the contact or sending limit is exceeded. [Mailchimp marketing pricing](https://mailchimp.com/pricing/marketing/).
+- Free includes up to 250 contacts, 500 sends per month and 250 per day, with each recipient counting as one send. [Mailchimp plan guide](https://mailchimp.com/help/about-mailchimp-pricing-plans/).
+
+Pricing checked on 2026-12-29.
+
+## Related guide
+
+[Mailgun pricing](/cookbooks/pricing-teardowns/mailgun-pricing)

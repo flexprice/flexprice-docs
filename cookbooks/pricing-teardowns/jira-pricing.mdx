@@ -1,0 +1,184 @@
+---
+title: "Can Flexprice Handle Jira's Pricing?"
+sidebarTitle: "Jira Pricing"
+description: "Model Jira's Free user and storage limits in Flexprice"
+---
+
+Jira Free supports up to 10 users and 2 GB of storage. A team can fill every seat while still having space for attachments. Represent both limits as static entitlements and check each when the team requests more capacity.
+
+<Frame caption="Jira monthly plan comparison from the official site, 2026-12-29. Modeled here: Free user and storage limits.">
+  <img src="/images/pricing-teardowns/jira/jira-2026-12-29.png" alt="Jira Free, Standard, Premium and Enterprise with the team size selector and the limits for Free" />
+</Frame>
+
+[View the official pricing page](https://www.atlassian.com/software/jira/pricing).
+
+This example covers user access and storage on one Jira Cloud Free site.
+
+The worked bill excludes automation steps, paid plans, upgrades, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Project management |
+| Buyer | Small teams tracking work |
+| Sales motion | Self-serve |
+| Billing mechanics | Free access with fixed user and storage limits |
+
+## What Jira charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free access | $0 for up to 10 users | Set a single site price of $0 |
+| User capacity | 10 users | Check current membership against a static value |
+| Storage | 2 GB | Compare current storage with a separate limit |
+
+## Design takeaways
+
+1. **Count occupied seats.** A replacement hire can use a seat after a teammate leaves. Summing invitations would make that seat appear occupied forever. [Published terms](https://www.atlassian.com/software/jira/pricing).
+2. **Keep storage at site level.** Adding a user leaves the Free storage allowance at 2 GB. Attach the value once to the plan so it stays independent of headcount. [Published terms](https://www.atlassian.com/software/jira/pricing).
+
+## How Jira's pricing maps to Flexprice
+
+| Jira concept | Flexprice configuration |
+| --- | --- |
+| Jira Free | Fixed monthly price of $0.00 USD in advance |
+| Users per site | Static entitlement with value `10` |
+| Site storage in GB | Static entitlement with value `2` |
+
+The screenshot shows the calculator set to 300 users. Its paid quotes apply to that selection. Use only the Free column for the smaller site here. In your application, read both static values as numbers and check membership before granting access and storage before accepting an upload.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Jira Free user and storage limits example",
+  "lookup_key": "jira_pricing_example",
+  "description": "user access and storage on one Jira Cloud Free site"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Users per site**
+
+```json
+{
+  "type": "static",
+  "name": "Users per site",
+  "lookup_key": "jira_users"
+}
+```
+
+**Site storage in GB**
+
+```json
+{
+  "type": "static",
+  "name": "Site storage in GB",
+  "lookup_key": "jira_storage"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Users per site**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_jira_users_example",
+  "entity_id": "plan_jira_example",
+  "entity_type": "PLAN",
+  "static_value": "10"
+}
+```
+
+**Site storage in GB**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_jira_storage_example",
+  "entity_id": "plan_jira_example",
+  "entity_type": "PLAN",
+  "static_value": "2"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Jira Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_jira_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Jira Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_jira_example",
+  "plan_id": "plan_jira_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_jira_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Nine users occupy 1.5 GB. The site has 10 − 9 = 1 open seat and 2 − 1.5 = 0.5 GB available. Adding one teammate fills the last seat. A proposed 0.6 GB upload would bring storage to 2.1 GB, so this example blocks the upload. The January total is **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- The Free plan lists a $0 price, up to 10 users and 2 GB of storage. [Jira Cloud pricing](https://www.atlassian.com/software/jira/pricing).
+
+Pricing checked on 2026-12-29.
+
+## Related guide
+
+[Linear pricing](/cookbooks/pricing-teardowns/linear-pricing)
