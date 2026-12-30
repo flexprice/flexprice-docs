@@ -1,0 +1,161 @@
+---
+title: "Can Flexprice Handle Hightouch's Pricing?"
+sidebarTitle: "Hightouch Pricing"
+description: "Model Hightouch's Basic Reverse ETL sync limit in Flexprice"
+---
+
+Hightouch includes two active syncs on its free Basic Reverse ETL plan. Running a sync many times still occupies one slot. Use a static entitlement to record the maximum and check current usage when someone activates a sync.
+
+<Frame caption="Hightouch plan comparison from the official site, 2026-12-30. Modeled here: Basic Reverse ETL sync limit.">
+  <img src="/images/pricing-teardowns/hightouch/hightouch-2026-12-30.png" alt="Hightouch marketing and customer data plans above Basic Reverse ETL with two active syncs" />
+</Frame>
+
+[View the official pricing page](https://hightouch.com/pricing).
+
+This example covers active sync capacity on one Basic Reverse ETL account.
+
+The worked bill excludes paid plans, upgrades, marketing features and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Data integration |
+| Buyer | Teams syncing data to business tools |
+| Sales motion | Self-serve |
+| Billing mechanics | Free access with two active syncs |
+
+## What Hightouch charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic Reverse ETL | Free | Set the price to $0 |
+| Active syncs | Up to two | Store 2 as a static entitlement |
+| Seats and destinations | Unlimited | Leave both out of the slot calculation |
+
+## Design takeaways
+
+1. **Reuse capacity.** Deactivating a sync makes room for another. Counting every activation over time would eventually block a team with spare capacity. [Published terms](https://hightouch.com/pricing).
+2. **Check the right resource.** A destination can exist without consuming an active sync slot. Run the capacity check when enabling a sync and allow the team to add destinations independently. [Published terms](https://hightouch.com/pricing).
+
+## How Hightouch's pricing maps to Flexprice
+
+| Hightouch concept | Flexprice configuration |
+| --- | --- |
+| Basic Reverse ETL | Fixed monthly price of $0.00 USD in advance |
+| Active syncs | Static entitlement with value `2` |
+
+In the application, read the entitlement as an integer. Check the current active count and reserve a slot in one transaction so concurrent requests cannot claim the last slot twice.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Hightouch Basic Reverse ETL sync limit example",
+  "lookup_key": "hightouch_pricing_example",
+  "description": "active sync capacity on one Basic Reverse ETL account"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Active syncs**
+
+```json
+{
+  "type": "static",
+  "name": "Active syncs",
+  "lookup_key": "hightouch_syncs"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Active syncs**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_hightouch_syncs_example",
+  "entity_id": "plan_hightouch_example",
+  "entity_type": "PLAN",
+  "static_value": "2"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Basic Reverse ETL**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_hightouch_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Basic Reverse ETL",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_hightouch_example",
+  "plan_id": "plan_hightouch_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_hightouch_basic_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+One active sync leaves 2 − 1 = 1 slot. Activating a second fills both slots. A third activation must wait until a slot opens. The January total is **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- Basic Reverse ETL includes two active syncs and unlimited destinations and seats. [Hightouch pricing](https://hightouch.com/pricing).
+
+Pricing checked on 2026-12-30.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)

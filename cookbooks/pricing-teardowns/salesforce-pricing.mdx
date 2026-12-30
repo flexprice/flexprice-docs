@@ -1,0 +1,137 @@
+---
+title: "Can Flexprice Handle Salesforce's Pricing?"
+sidebarTitle: "Salesforce Pricing"
+description: "Model Salesforce's monthly Starter Suite seats in Flexprice"
+---
+
+Salesforce lists Starter Suite from $25 per user per month in the US. For a team buying eight seats on monthly billing, keep the published rate on the plan and the seat count on the subscription.
+
+<Frame caption="Salesforce USD suite comparison from the official site, 2026-12-30. Modeled here: monthly Starter Suite seats.">
+  <img src="/images/pricing-teardowns/salesforce/salesforce-2026-12-30.png" alt="Salesforce Starter Suite at $25 per user per month and Pro Suite at $100 with annual billing" />
+</Frame>
+
+[View the official pricing page](https://www.salesforce.com/sales/pricing/).
+
+This example covers the starting USD subscription fee for eight Starter Suite users for one full paid month after any trial.
+
+The worked bill excludes other editions, transaction fees, annual billing, seat changes, discounts, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat; Subscription |
+| Industry | Customer relationship management |
+| Buyer | Small business sales teams |
+| Sales motion | Hybrid |
+| Billing mechanics | Monthly fee per licensed user |
+
+## What Salesforce charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Starter Suite | From $25 per user per month | Use a $25 price with a quantity of eight |
+| Billing options | Monthly or annual | Choose the monthly option |
+| Transactions | Separate fees apply | Assume no fee-bearing transactions |
+
+## Design takeaways
+
+1. **Keep the list price reusable.** Changing the number of seats for a second customer only requires changing the subscription quantity. Both customers can share the same $25 price. [Published terms](https://www.salesforce.com/sales/pricing/).
+2. **Choose the term before calculating the bill.** Pro displays a monthly unit alongside annual billing. Starter explicitly offers monthly billing, so a single monthly invoice can represent the entire test period. [Published terms](https://www.salesforce.com/sales/pricing/).
+
+## How Salesforce's pricing maps to Flexprice
+
+| Salesforce concept | Flexprice configuration |
+| --- | --- |
+| Starter Suite seat | Fixed monthly price of $25.00 USD in advance |
+
+Use the returned price ID in both `include_price_ids` and `override_line_items`. The example assumes an advance invoice on January 1. Confirm the collection date against the order terms before applying this schedule.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Salesforce monthly Starter Suite seats example",
+  "lookup_key": "salesforce_pricing_example",
+  "description": "the starting USD subscription fee for eight Starter Suite users for one full paid month after any trial"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Starter Suite seat**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_salesforce_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Starter Suite seat",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "25.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_salesforce_example",
+  "plan_id": "plan_salesforce_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_salesforce_starter_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_salesforce_starter_example",
+      "quantity": "8"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Eight users at the starting rate cost 8 × $25 = **$200.00** for January. The example assumes all eight seats are licensed for the entire month.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Starter Suite lists $25 per user per month with monthly or annual billing. [Salesforce sales pricing](https://www.salesforce.com/sales/pricing/).
+- The rate is a starting price with separate transaction fees and options to try the product or contact sales. [Salesforce small business pricing](https://www.salesforce.com/small-business/pricing/).
+
+Pricing checked on 2026-12-30.
+
+## Related guide
+
+[Intercom pricing](/cookbooks/pricing-teardowns/intercom-pricing)
