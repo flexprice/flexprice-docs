@@ -53,6 +53,10 @@ It is sent in **cents** against a **single** usage dimension on your marketplace
 
 The **Usage Syncs** page in the Flexprice dashboard lists every usage record, the marketplace it was sent to, and whether it has synced. To query the same records from your own systems, use the [List usage records API](/api-reference/usage-records/list-usage-records).
 
+### Monitor reporting with webhooks
+
+Subscribe to [marketplace events](/developers/webhooks/event-catalog#marketplace-events) to catch rejected credentials and track scheduled reports. Use `marketplace.usage_report.succeeded` to confirm that a marketplace accepted a particular record. It doesn't confirm that the subscription's final reporting is complete.
+
 ## When the marketplace agreement ends
 
 Flexprice is not notified when a buyer cancels or unsubscribes on the marketplace. Subscribe to your product's marketplace notifications in your own application, detect the cancellation there, and cancel the buyer's Flexprice subscription. Each provider's usage reporting page describes the notification source to use.
@@ -63,6 +67,8 @@ When a linked subscription becomes canceled, Flexprice starts a **final usage fl
 2. It computes any remaining usage from the end of the latest computed period up to, but not including, the cancellation time. If no period exists, it starts at the first mapping's creation. Backdating into an already computed period doesn't create another overlapping period.
 
 Regular usage snapshots stop for the canceled subscription. Its mappings stay active so the reporting schedule can retry outstanding records.
+
+Wait for `marketplace.usage_flush.completed` before removing the mapping. Flexprice can complete the flush without sending a new record, for example if the last computed period already covers `cancel_at`. If you receive `marketplace.usage_flush.failed`, keep the mapping active and check the failure reason and any unreported records.
 
 ### Cancel with the correct timestamp
 
