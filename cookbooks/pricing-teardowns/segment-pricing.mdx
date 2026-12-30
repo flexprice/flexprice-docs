@@ -1,0 +1,192 @@
+---
+title: "Can Flexprice Handle Segment's Pricing?"
+sidebarTitle: "Segment Pricing"
+description: "Model Segment's Free Connections visitor allowance in Flexprice"
+---
+
+Twilio Segment includes 1,000 monthly tracked users on Free Connections. A visitor who returns several times in a month can generate many events. Deduplicate visitors before reporting usage to Flexprice.
+
+<Frame caption="Segment Connections pricing from the official site, 2026-12-30. Modeled here: Free Connections visitor allowance.">
+  <img src="/images/pricing-teardowns/segment/segment-2026-12-30.png" alt="Twilio Segment Free, Team and Business with 1,000 visitors per month on Free" />
+</Frame>
+
+[View the official pricing page](https://www.twilio.com/en-us/products/connections/pricing).
+
+This example covers one Free Connections workspace with stable identified users and a January billing cycle.
+
+The worked bill excludes anonymous identity matching, Reverse ETL records, source and destination limits, throughput, paid plans, account locks and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Customer data infrastructure |
+| Buyer | Engineering teams collecting customer events |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly allowance for unique visitors |
+
+## What Segment charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free Connections | $0 per month | Use one workspace subscription |
+| Monthly tracked users | 1,000 unique visitors per month | Grant 1,000 units |
+| Excess usage | Account restrictions depend on breach history | Keep enforcement outside the price |
+
+## Design takeaways
+
+1. **Deduplicate across reporting windows.** Daily unique counts can overlap. Maintain a set of user IDs for the entire billing month and report only additions to that set. [Published terms](https://www.twilio.com/en-us/products/connections/pricing).
+2. **Remember earlier breaches.** Within six months, the first breach locks the account while data continues to flow. The second also stops data flow. Keep that history beyond the monthly grant reset. [Published terms](https://www.twilio.com/docs/segment/guides/usage-and-billing/billing).
+
+## How Segment's pricing maps to Flexprice
+
+| Segment concept | Flexprice configuration |
+| --- | --- |
+| New unique visitors this month | Monthly SUM of `new_visitors` with a 1,000-unit quantity grant |
+| Free Connections | Fixed monthly price of $0.00 USD in advance |
+
+For this example each visitor has one stable user ID. Combine both batches into a single summary after removing duplicates. The SUM meter expects new visitors only and cannot resolve identities.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Segment Free Connections visitor allowance example",
+  "lookup_key": "segment_pricing_example",
+  "description": "one Free Connections workspace with stable identified users and a January billing cycle"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**New unique visitors this month**
+
+```json
+{
+  "name": "New unique visitors this month",
+  "lookup_key": "segment_visitors_summary_new_visitors",
+  "type": "metered",
+  "meter": {
+    "name": "New unique visitors this month",
+    "event_name": "segment_visitors_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "new_visitors"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**New unique visitors this month**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_segment_example",
+  "feature_id": "feat_segment_visitors_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "1000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Free Connections**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_segment_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free Connections",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_segment_example",
+  "plan_id": "plan_segment_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_segment_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**New unique visitors this month**
+
+```json
+{
+  "event_name": "segment_visitors_summary",
+  "event_id": "evt_segment_visitors_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_segment_example",
+  "properties": {
+    "new_visitors": "900"
+  }
+}
+```
+
+## Worked bill
+
+The first batch contains 640 unique visitors. Of 410 unique visitors in the next batch, 150 already appeared. Report 640 + 410 − 150 = 900 visitors. The allowance has 100 left and January costs **$0.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends. The example uses a zero-dollar advance price and a January test window. No payment is due. Track any limit breaches in the application after processing usage.
+
+## Pricing sources
+
+- Free includes 1,000 visitors monthly and defines the unit as a unique monthly tracked user. [Segment Connections pricing](https://www.twilio.com/en-us/products/connections/pricing).
+- Exceeding the Free limit can lock the account and repeated breaches can stop data flow. [Segment billing FAQ](https://www.twilio.com/docs/segment/guides/usage-and-billing/billing).
+
+Pricing checked on 2026-12-30.
+
+## Related guide
+
+[Netlify pricing](/cookbooks/pricing-teardowns/netlify-pricing)

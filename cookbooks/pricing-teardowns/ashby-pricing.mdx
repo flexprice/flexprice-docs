@@ -1,0 +1,131 @@
+---
+title: "Can Flexprice Handle Ashby's Pricing?"
+sidebarTitle: "Ashby Pricing"
+description: "Model Ashby's monthly Foundations fee for 11 to 25 employees in Flexprice"
+---
+
+Ashby shows a single monthly total for a company size range. With 18 employees, the Foundations calculator shows $400 per month for the entire company. Use headcount to select the price and bill one subscription.
+
+<Frame caption="Ashby recruiting plans from the official site, 2026-12-30. Modeled here: monthly Foundations fee for 11 to 25 employees.">
+  <img src="/images/pricing-teardowns/ashby/ashby-2026-12-30.png" alt="Ashby Foundations at $400 monthly for 11 to 25 employees alongside Plus, Enterprise and Analytics" />
+</Frame>
+
+[View the official pricing page](https://www.ashbyhq.com/pricing).
+
+This example covers one company in the 11 to 25 employee range on monthly Foundations billing.
+
+The worked bill excludes other size ranges, changes during the month, annual discounts, regional offers, other products, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Recruiting software |
+| Buyer | Hiring teams at small companies |
+| Sales motion | Sales-assisted |
+| Billing mechanics | Monthly company fee by headcount range |
+
+## What Ashby charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Company size | 11 to 25 employees selected | Check eligibility when assigning the plan |
+| Monthly total | $400 | Set a single fixed price |
+| Collection | Card on the monthly billing date | Test the opening amount with manual collection |
+
+## Design takeaways
+
+1. **Separate headcount from quantity.** A company with 18 employees and one with 24 select the same range. Assign each a single plan unit so extra hires within that range leave the charge unchanged. [Published terms](https://www.ashbyhq.com/pricing).
+2. **Check the renewal boundary.** A cancellation before the next cycle avoids the upcoming charge. End the test subscription at that boundary to isolate one month. [Published terms](https://docs.ashbyhq.com/billing-faq).
+
+## How Ashby's pricing maps to Flexprice
+
+| Ashby concept | Flexprice configuration |
+| --- | --- |
+| Foundations for 11 to 25 employees | Fixed monthly price of $400.00 USD in advance |
+
+The test treats January 1 as the monthly billing date and uses advance billing. Manual collection lets you inspect the amount without charging a card. Recheck the calculator if headcount passes 25.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Ashby monthly Foundations fee for 11 to 25 employees example",
+  "lookup_key": "ashby_pricing_example",
+  "description": "one company in the 11 to 25 employee range on monthly Foundations billing"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Foundations for 11 to 25 employees**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_ashby_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Foundations for 11 to 25 employees",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "400.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_ashby_example",
+  "plan_id": "plan_ashby_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_ashby_foundations_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+An 18-person company selects the 11 to 25 band. One company subscription costs 1 × $400 = **$400.00** for January. Hiring two more people brings headcount to 20, still within the same band.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Selecting 11 to 25 employees and monthly payment gives a total of $400. [Ashby pricing calculator](https://www.ashbyhq.com/pricing).
+- Monthly customers use a credit card on their billing date and can cancel before the next cycle to avoid the next charge. [Ashby billing FAQ](https://docs.ashbyhq.com/billing-faq).
+
+Pricing checked on 2026-12-30.
+
+## Related guide
+
+[Linear pricing](/cookbooks/pricing-teardowns/linear-pricing)

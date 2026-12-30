@@ -1,0 +1,193 @@
+---
+title: "Can Flexprice Handle Fivetran's Pricing?"
+sidebarTitle: "Fivetran Pricing"
+description: "Model Fivetran's Free plan transformation allowance in Flexprice"
+---
+
+Fivetran includes 5,000 monthly model runs for transformations on Free. A job can run several models and finish only some of them. Report each successful model execution in the usage total, even if the job ends early.
+
+<Frame caption="Fivetran plan comparison from the official site, 2026-12-30. Modeled here: Free plan transformation allowance.">
+  <img src="/images/pricing-teardowns/fivetran/fivetran-2026-12-30.png" alt="Fivetran Free, Standard, Enterprise and Business Critical with the Free monthly model run allowance" />
+</Frame>
+
+[View the official pricing page](https://www.fivetran.com/pricing).
+
+This example covers one Free account running Fivetran-hosted transformations for dbt within the monthly allowance.
+
+The worked bill excludes connection and activation usage, trial periods, paid rates, account enforcement and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Data integration |
+| Buyer | Data teams running transformations |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly allowance for successful model runs |
+
+## What Fivetran charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free transformations | 5,000 model runs per month | Grant 5,000 units per subscription period |
+| Counting rule | Successful model runs | Sum successes across all jobs |
+| First breach | Service continues into the next billing cycle | Track breach history separately |
+
+## Design takeaways
+
+1. **Count successes inside each job.** A job-level completion flag loses usage when a later step fails. Sum the successful model results before sending the event. [Published terms](https://fivetran.com/docs/core-concepts/usage-based-pricing/transformations-pricing).
+2. **Keep grace periods outside the meter.** A new period starts a fresh allowance. Preserve the previous breach in application state because a second breach can freeze the account. [Published terms](https://www.fivetran.com/pricing/free-plan).
+
+## How Fivetran's pricing maps to Flexprice
+
+| Fivetran concept | Flexprice configuration |
+| --- | --- |
+| Successful model runs | Monthly SUM of `successful_runs` with a 5,000-unit quantity grant |
+| Free transformations | Fixed monthly price of $0.00 USD in advance |
+
+Send the total from disjoint batches of completed model executions. The example uses one summary for both batches and assumes all other Free plan usage stays within its limits.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Fivetran Free plan transformation allowance example",
+  "lookup_key": "fivetran_pricing_example",
+  "description": "one Free account running Fivetran-hosted transformations for dbt within the monthly allowance"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Successful model runs**
+
+```json
+{
+  "name": "Successful model runs",
+  "lookup_key": "fivetran_models_summary_successful_runs",
+  "type": "metered",
+  "meter": {
+    "name": "Successful model runs",
+    "event_name": "fivetran_models_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "successful_runs"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Successful model runs**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_fivetran_example",
+  "feature_id": "feat_fivetran_models_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "5000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Free transformations**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_fivetran_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free transformations",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_fivetran_example",
+  "plan_id": "plan_fivetran_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_fivetran_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Successful model runs**
+
+```json
+{
+  "event_name": "fivetran_models_summary",
+  "event_id": "evt_fivetran_models_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_fivetran_example",
+  "properties": {
+    "successful_runs": "4750"
+  }
+}
+```
+
+## Worked bill
+
+The first batch completes 3,800 models. In a second batch, 950 of 1,000 succeed. Report 3,800 + 950 = 4,750 successes. That leaves 5,000 − 4,750 = 250 runs. January costs **$0.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends. The example uses a zero-dollar advance price and a January test window. No payment is due. Track any limit breaches in the application after processing usage.
+
+## Pricing sources
+
+- Free includes 5,000 monthly model runs for transformations. [Fivetran plan comparison](https://www.fivetran.com/pricing).
+- Successful models in a partially completed job count toward usage. [Fivetran transformation pricing](https://fivetran.com/docs/core-concepts/usage-based-pricing/transformations-pricing).
+- Transformations continue during the next billing cycle after the first limit breach. [Fivetran Free plan FAQ](https://www.fivetran.com/pricing/free-plan).
+
+Pricing checked on 2026-12-30.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)
