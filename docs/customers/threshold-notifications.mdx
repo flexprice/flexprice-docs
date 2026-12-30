@@ -11,7 +11,7 @@ All four alert types share the same three-level model (`info` → `warning` → 
 
 | Alert Type | What is Monitored | Scope | Webhook Event |
 |---|---|---|---|
-| [Low Wallet Balance](#1-low-wallet-balance-alert) | Customer prepaid wallet balance | Customer | `wallet.alert` |
+| [Low Wallet Balance](#1-low-wallet-balance-alert) | Customer prepaid wallet balance | Customer | `wallet.ongoing_balance.dropped`, `wallet.ongoing_balance.recovered` |
 | [Low Feature Wallet Balance](#2-low-feature-wallet-balance-alert) | Feature-specific prepaid balance | Feature | `feature.wallet_balance.alert` |
 | [Total Usage](#3-total-usage-alert) | Cumulative spend in a billing cycle | Customer | `customer.usage.alert` |
 | [Feature-Level Usage](#4-feature-level-usage-alert) | Usage of a specific feature in a billing cycle | Feature | `feature.usage.alert` |
@@ -82,17 +82,16 @@ Monitor the **prepaid wallet balance** of a customer. This alert fires when the 
 
 ### Configuration
 
-Configure thresholds when creating or updating a wallet via the API:
+Set `alert_settings` when creating or updating a wallet. Omit it on creation to use the environment defaults.
 
 ```json
 {
-  "alert_enabled": true,
-  "alert_threshold_name": "info",
-  "alert_thresholds": [
-    { "name": "info",     "threshold": "200.00", "condition": "below" },
-    { "name": "warning",  "threshold": "100.00", "condition": "below" },
-    { "name": "critical", "threshold": "0.00",   "condition": "below" }
-  ]
+  "alert_settings": {
+    "alert_enabled": true,
+    "info": { "threshold": "200", "condition": "below" },
+    "warning": { "threshold": "100", "condition": "below" },
+    "critical": { "threshold": "0", "condition": "below" }
+  }
 }
 ```
 
@@ -106,31 +105,26 @@ Configure thresholds when creating or updating a wallet via the API:
 
 ### Webhook Payload
 
-**Event type:** `wallet.alert`
+For ongoing balance alerts, subscribe to `wallet.ongoing_balance.dropped` and `wallet.ongoing_balance.recovered`. Credit balance alerts use `wallet.credit_balance.dropped` and `wallet.credit_balance.recovered`.
+
+Read the settings that triggered the alert from `alert.alert_settings`, even when the wallet inherits the environment defaults. For example, these fields show a warning at 85 credits:
 
 ```json
 {
-  "event_type": "wallet.alert",
-  "alert_type": "wallet_balance",
-  "alert_status": "warning",
-  "wallet": {
-    "id": "wallet_01K8DC3ZAH6R55GTPFTWSR2EHF",
-    "customer_id": "cust_01K8DBYJ0ST5GD57EB6EATEACE",
-    "name": "Prepaid Wallet",
-    "wallet_type": "PRE_PAID",
-    "balance": "85.00",
-    "credit_balance": "85.00",
-    "currency": "usd",
-    "alert_enabled": true,
-    "alert_state": "warning",
-    "alert_thresholds": [
-      { "name": "info",     "threshold": "200.00", "condition": "below" },
-      { "name": "warning",  "threshold": "100.00", "condition": "below" },
-      { "name": "critical", "threshold": "0.00",   "condition": "below" }
-    ],
-    "wallet_status": "active",
-    "created_at": "2025-10-25T09:45:12.273046Z",
-    "updated_at": "2025-10-25T11:14:15.925198Z"
+  "event_type": "wallet.ongoing_balance.dropped",
+  "wallet": { "id": "wallet_01K8DC3ZAH6R55GTPFTWSR2EHF" },
+  "alert": {
+    "alert_type": "low_ongoing_balance",
+    "state": "warning",
+    "current_balance": "85",
+    "credit_balance": "85",
+    "alert_settings": {
+      "alert_enabled": true,
+      "alert_threshold_type": "absolute",
+      "info": { "threshold": "200", "condition": "below" },
+      "warning": { "threshold": "100", "condition": "below" },
+      "critical": { "threshold": "0", "condition": "below" }
+    }
   }
 }
 ```
@@ -139,12 +133,11 @@ Configure thresholds when creating or updating a wallet via the API:
 
 | Field | Description |
 |-------|-------------|
-| `alert_status` | Current alert state: `ok`, `info`, `warning`, or `in_alarm` |
-| `alert_type` | `wallet_balance` |
-| `wallet.balance` | Current total wallet balance |
-| `wallet.credit_balance` | Current credit balance |
-| `wallet.alert_state` | Same as `alert_status` — reflects state on the wallet object |
-| `wallet.alert_thresholds` | Full threshold configuration at time of event |
+| `alert.state` | Current state: `ok`, `info`, `warning`, or `in_alarm` |
+| `alert.alert_type` | `low_ongoing_balance` or `low_credit_balance` |
+| `alert.current_balance` | Balance in the wallet's currency |
+| `alert.credit_balance` | Balance in credits |
+| `alert.alert_settings` | Effective thresholds, not necessarily a wallet override |
 
 ### Use Cases
 
@@ -473,11 +466,11 @@ See [Webhooks](/docs/webhook/webhooks) for endpoint setup, signature verificatio
 </Check>
 
 <Check>
-**Handle recovery webhooks** — when a value recovers (e.g. after a top-up or billing cycle reset), Flexprice sends `alert_status: ok`. Use this to automatically re-enable services or dismiss in-app banners.
+**Handle recovery webhooks**: For wallet balance alerts, check for `alert.state` set to `ok` before dismissing a warning.
 </Check>
 
 <Check>
-**Make webhook handlers idempotent** — under retry scenarios, the same state transition may be delivered more than once. Use the combination of the entity ID (wallet or feature) + `alert_status` as an idempotency key.
+**Make webhook handlers idempotent**: Deduplicate retries by message ID. A wallet can enter the same state more than once.
 </Check>
 
 <Check>
