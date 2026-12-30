@@ -1,0 +1,162 @@
+---
+title: "Can Flexprice Handle MongoDB's Pricing?"
+sidebarTitle: "MongoDB Pricing"
+description: "Model MongoDB's Atlas Free storage limits in Flexprice"
+---
+
+MongoDB Atlas counts both uncompressed documents and indexes toward the Free cluster storage limit. A team can exhaust its space by adding an index without inserting a single document. Use a static storage entitlement and check the combined footprint before each change.
+
+<Frame caption="MongoDB Atlas Core plans with the price update notice from the official site, 2026-12-28. Modeled here: Atlas Free storage limits.">
+  <img src="/images/pricing-teardowns/mongodb/mongodb-2026-12-28.png" alt="Atlas Free at $0 per hour with 512 MB, alongside Flex and Dedicated" />
+</Frame>
+
+[View the official pricing page](https://www.mongodb.com/pricing).
+
+This example covers a single Atlas project with one Free cluster and no special contract.
+
+The worked bill excludes Flex, Dedicated, other services, paid tier changes and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Managed document databases |
+| Buyer | Developers learning MongoDB |
+| Sales motion | Self-serve |
+| Billing mechanics | Free cluster with a fixed storage ceiling |
+
+## What MongoDB charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free cluster | $0 per hour | Represent a month of free access with a $0 test price |
+| Storage | 512 MB on the card, listed as 0.5 GB in the limits guide | Use the card’s MB unit consistently |
+| Project scope | One Free cluster per project under standard terms | Check the project inventory before creation |
+
+## Design takeaways
+
+1. **Budget for indexes.** An index can push a project over capacity. Add its estimated footprint to the current document and index sizes before approving a build. [Published terms](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/).
+2. **Measure current storage.** When a collection is dropped, its data and indexes stop using space. A running sum of bytes written would overstate the remaining footprint. [Published terms](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/).
+
+## How MongoDB's pricing maps to Flexprice
+
+| MongoDB concept | Flexprice configuration |
+| --- | --- |
+| Atlas Free | Fixed monthly price of $0.00 USD in advance |
+| Cluster storage in MB | Static entitlement with value `512` |
+
+Use one test customer per project. Enforce the one-cluster rule in your provisioning service. Read the storage entitlement as a number in MB and compare it with current uncompressed BSON data plus associated indexes, using the same units for each.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "MongoDB Atlas Free storage limits example",
+  "lookup_key": "mongodb_pricing_example",
+  "description": "a single Atlas project with one Free cluster and no special contract"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Cluster storage in MB**
+
+```json
+{
+  "type": "static",
+  "name": "Cluster storage in MB",
+  "lookup_key": "mongodb_storage"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Cluster storage in MB**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_mongodb_storage_example",
+  "entity_id": "plan_mongodb_example",
+  "entity_type": "PLAN",
+  "static_value": "512"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Atlas Free**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_mongodb_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Atlas Free",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_mongodb_example",
+  "plan_id": "plan_mongodb_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_mongodb_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Documents occupy 420 MB and indexes occupy 72 MB. That leaves 512 − (420 + 72) = 20 MB. A proposed 25 MB index would raise usage to 517 MB, so this test rejects the build. For 744 hours of January access, 744 × $0 = **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- Atlas Core lists Free at $0 per hour with 512 MB of storage. [MongoDB pricing](https://www.mongodb.com/pricing).
+- The storage limit includes uncompressed BSON documents and indexes, and the standard allowance is one Free cluster per project. [MongoDB Free cluster limits](https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/).
+
+Pricing checked on 2026-12-28.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)

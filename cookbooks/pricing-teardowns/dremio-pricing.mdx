@@ -1,0 +1,173 @@
+---
+title: "Can Flexprice Handle Dremio's Pricing?"
+sidebarTitle: "Dremio Pricing"
+description: "Model Dremio's Cloud pay-as-you-go compute in Flexprice"
+---
+
+Dremio Cloud charges $0.20 per Dremio Compute Unit (DCU). Two queries can use very different amounts of compute. A Flexprice meter can sum the DCUs reported for each workload and apply one price across the organization.
+
+<Frame caption="Dremio Cloud and Enterprise pricing from the official site, 2026-12-28. Modeled here: Cloud pay-as-you-go compute.">
+  <img src="/images/pricing-teardowns/dremio/dremio-2026-12-28.png" alt="Dremio Cloud at $0.20 per DCU next to the Enterprise contact sales option" />
+</Frame>
+
+[View the official pricing page](https://www.dremio.com/pricing/).
+
+This example covers one Dremio Cloud organization on direct pay-as-you-go billing, activated January 1 after any trial credits have expired.
+
+The worked bill excludes annual commitments, marketplace purchases, paid support, Enterprise contracts and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Cloud data lakehouses |
+| Buyer | Data teams running analytical queries |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly DCU usage billed at the end of the activation cycle |
+
+## What Dremio charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Cloud compute | $0.20 per DCU | Use a SUM meter for DCUs |
+| Infrastructure | Included in the DCU price | Charge once for managed compute |
+| Card billing | Payment attempted one month after activation | Invoice usage in arrears |
+
+## Design takeaways
+
+1. **Keep the DCU as the reporting unit.** A query count would give a small lookup and a large scan equal weight. Send measured DCUs so optimization savings appear in the charge. [Published terms](https://www.dremio.com/pricing/).
+2. **Anchor billing to activation.** A January 1 activation lines up with a calendar month. For a mid-month start, use anniversary billing so an engine run near month-end stays in the correct cycle. [Published terms](https://docs.dremio.com/dremio-cloud/admin/subscription/).
+
+## How Dremio's pricing maps to Flexprice
+
+| Dremio concept | Flexprice configuration |
+| --- | --- |
+| Dremio Cloud compute | Monthly SUM of `dcus`, with $0.20 per unit billed in arrears |
+
+Combine the consumption reports for the organization without counting any query twice. The test uses manual invoice collection to inspect the amount that Dremio would attempt to collect by card.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Dremio Cloud pay-as-you-go compute example",
+  "lookup_key": "dremio_pricing_example",
+  "description": "one Dremio Cloud organization on direct pay-as-you-go billing, activated January 1 after any trial credits have expired"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Dremio Cloud compute**
+
+```json
+{
+  "name": "Dremio Cloud compute",
+  "lookup_key": "dremio_cloud_summary_dcus",
+  "type": "metered",
+  "meter": {
+    "name": "Dremio Cloud compute",
+    "event_name": "dremio_cloud_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "dcus"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Dremio Cloud compute**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_dremio_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Dremio Cloud compute",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_dremio_cloud_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.20"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_dremio_example",
+  "plan_id": "plan_dremio_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_dremio_cloud_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Dremio Cloud compute**
+
+```json
+{
+  "event_name": "dremio_cloud_summary",
+  "event_id": "evt_dremio_cloud_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_dremio_example",
+  "properties": {
+    "dcus": "225"
+  }
+}
+```
+
+## Worked bill
+
+Two workloads consume 180 DCUs and 45 DCUs. Send 225 DCUs for January. The February 1 balance is 225 × $0.20 = **$45.00**, including managed infrastructure.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Pay-as-you-go compute costs $0.20 per DCU including infrastructure. [Dremio Cloud pricing](https://www.dremio.com/pricing/).
+- Direct card billing runs for one month from activation with collection attempted at period end. [Dremio subscription documentation](https://docs.dremio.com/dremio-cloud/admin/subscription/).
+
+Pricing checked on 2026-12-28.
+
+## Related guide
+
+[Tinybird pricing](/cookbooks/pricing-teardowns/tinybird-pricing)
