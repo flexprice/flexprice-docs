@@ -73,7 +73,7 @@ Configure these events in your Stripe webhook endpoint:
 | Event Type | Purpose |
 |------------|---------|
 | `checkout.session *` | Track payment link completions from Stripe Checkout |
-| `customer *` | Synchronize customer data changes between Stripe and Flexprice |
+| `customer.created` | Import or link new Stripe customers only when customer inbound sync is on |
 | `payment_intent *` | Monitor payment processing status and handle payment lifecycle events |
 | `setup_intent.succeeded` | Save the payment method a customer sets up, for later charges |
 
@@ -104,7 +104,7 @@ Configure these events in your Stripe webhook endpoint:
   </Step>
 
   <Step title="Choose what syncs">
-    Switch on what should move between Flexprice and Stripe: **Pull plans**, **Pull subscriptions**, **Push invoices**, and **Push prices**. Nothing syncs until you switch it on, and you can change it later. Click **Continue**.
+    Choose **Push customers**, **Pull plans**, **Pull subscriptions**, **Push invoices**, or **Push prices**, then click **Continue**. **Push customers** sends customers to Stripe. To import customers from Stripe, use the API request below.
     When **Push invoices** is on, **Sync automatically** is on by default. Turn it off to push finalized invoices manually from the invoice page.
 
     <Frame>
@@ -131,6 +131,8 @@ To change the connection later, click **Configure** on the Stripe card. You can 
 
 **Endpoint:** `POST /v1/connections`
 
+This example enables [customer imports](/integrations/stripe/customer-sync) without pushing customers to Stripe. Subscribe to `customer.created` in Stripe as well. If you omit `sync_config.customer.inbound` or set it to `false`, Flexprice skips the event.
+
 **Headers:**
 ```http
 Content-Type: application/json
@@ -144,6 +146,9 @@ X-Environment-ID: your_environment_id
 {
   "name": "Stripe Production",
   "provider_type": "stripe",
+  "sync_config": {
+    "customer": { "inbound": true, "outbound": false }
+  },
   "encrypted_secret_data": {
     "secret_key": "sk_live_...",
     "publishable_key": "pk_live_...",
@@ -159,7 +164,7 @@ X-Environment-ID: your_environment_id
   "id": "conn_1234567890abcdef",
   "name": "Stripe Production",
   "provider_type": "stripe",
-  "status": "active",
+  "status": "published",
   "created_at": "2024-01-20T10:30:00Z",
   "updated_at": "2024-01-20T10:30:00Z"
 }

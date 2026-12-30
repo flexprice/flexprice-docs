@@ -5,36 +5,9 @@ description: 'Complete guide to on-demand customer synchronization between Flexp
 
 ## Overview
 
-Customer synchronization ensures that customers exist in both Flexprice and Stripe with linked identifiers, enabling:
-- **On-demand sync**: Customers are synced to Stripe only when needed for payments
-- Payment link creation for any Flexprice customer
-- Card payment processing with automatic customer sync
-- Automatic customer creation from Stripe webhooks
-- Consistent customer data across platforms
-- Efficient payment processing workflows
+Flexprice imports customers from Stripe only when you enable inbound sync. **Push customers** controls the other direction: it creates a Stripe customer when you create a Flexprice customer.
 
-## Synchronization Flow
-
-Customer sync now works **on-demand** with bidirectional support:
-
-```mermaid
-graph LR
-    A[Flexprice Customer] -->|On-Demand Sync| B[Stripe Customer]
-    C[Payment Link Request] -->|Triggers Sync| B
-    D[Card Payment Request] -->|Triggers Sync| B
-    E[Stripe Customer] -->|Webhook Sync| F[Flexprice Customer]
-    B -->|Metadata Link| A
-    F -->|Metadata Link| E
-```
-
-### Key Concepts
-
-- **On-Demand Sync**: Customers are synced to Stripe only when payment interactions occur
-- **Entity Integration Mapping**: Links Flexprice customers to Stripe customer IDs
-- **Metadata Storage**: Customer metadata stores cross-platform references
-- **Payment-Triggered Sync**: Sync happens automatically during payment flows
-- **Duplicate Prevention**: Intelligent checks prevent duplicate customer creation
-- **Performance Optimization**: No unnecessary syncs for customers who never make payments
+Stripe payment links and card payments can also create a Stripe customer on demand. Listing saved payment methods with `GET /v1/customers/{id}/payment-methods` does not create one. If the customer has no Stripe link, the response contains no Stripe payment methods.
 
 ## Customer Data Model
 
@@ -57,7 +30,7 @@ graph LR
   },
   "environment_id": "prod",
   "tenant_id": "tenant_123",
-  "status": "active",
+  "status": "published",
   "created_at": "2024-01-20T10:30:00Z"
 }
 ```
@@ -90,17 +63,17 @@ graph LR
 
 ### 1. On-Demand Sync (Payment-Triggered)
 
-**Primary Method**: Customers are automatically synced to Stripe when payment interactions occur.
+Flexprice reuses an existing Stripe link when you take a payment.
 
 #### Payment Link Creation
 When creating a payment link, the system automatically ensures the customer exists in Stripe:
 
-**Endpoint:** `POST /api/v1/payments`
+**Endpoint:** `POST /v1/payments`
 
 **Request:**
 ```json
 {
-    "amount": 20,
+    "amount": "20",
     "currency": "usd",
     "destination_id": "inv_01K3K2N0FY0Z7Z6RHR6EMGJ8AC",
     "destination_type": "INVOICE",
@@ -122,16 +95,17 @@ When creating a payment link, the system automatically ensures the customer exis
 #### Card Payment Processing
 When processing card payments, the system ensures customer sync:
 
-**Endpoint:** `POST /api/v1/payments`
+**Endpoint:** `POST /v1/payments`
 
 **Request:**
 ```json
 {
-    "amount": 20,
+    "amount": "20",
     "currency": "usd",
     "destination_id": "inv_01K3K2N0FY0Z7Z6RHR6EMGJ8AC",
     "destination_type": "INVOICE",
     "payment_method_type": "CARD",
+    "payment_method_id": "pm_example",
     "process_payment": true,
     "payment_gateway": "stripe",
     "success_url": "https://admin.flexprice.io/customer-management/invoices/inv_01K3K2N0FY0Z7Z6RHR6EMGJ8AC?page=1",
@@ -145,28 +119,13 @@ When processing card payments, the system ensures customer sync:
 2. Ensure customer is synced to Stripe (auto-sync if needed)
 3. Process payment with Stripe customer using saved payment method
 
-### 2. Manual Sync (Optional)
+### 2. Import customers from Stripe
 
-For advanced use cases, manual sync is still available:
+Subscribe your Stripe webhook endpoint to `customer.created` and set `sync_config.customer.inbound` to `true` on the [Stripe connection](/integrations/stripe/connection-setup#api-request). The dashboard lists the event but has no switch for inbound customer sync.
 
-**Endpoint:** `POST /api/v1/integrations/sync/customer`
+If the setting is missing or `false`, Flexprice skips the event without creating or linking a customer. When you update an existing connection with `PUT /v1/connections/{id}`, include the other sync settings you want to keep. The new `sync_config` replaces the previous one.
 
-**Request:**
-```json
-{
-  "customer_id": "cust_1234567890abcdef",
-  "provider": "stripe",
-  "sync_direction": "flexprice_to_provider"
-}
-```
-
-### 3. Automatic Sync (Stripe → Flexprice)
-
-Customers created in Stripe are automatically synced via webhooks.
-
-**Webhook Event:** `customer.created`
-
-**Webhook Payload:**
+**Example Stripe event:**
 ```json
 {
   "id": "evt_1234567890abcdef",
@@ -184,35 +143,14 @@ Customers created in Stripe are automatically synced via webhooks.
         "country": "US"
       },
       "metadata": {
-        "flexprice_environment": "prod"
+        "flexprice_lookup_key": "customer_external_123"
       }
     }
   }
 }
 ```
 
-## Sync Configuration
-
-### Required Fields for Sync
-
-| Field | Flexprice → Stripe | Stripe → Flexprice | Notes |
-|-------|-------------------|-------------------|-------|
-| `name` | ✅ | ✅ | Customer full name |
-| `email` | ✅ | ✅ | Primary email address |
-| `address_line1` | ✅ | ✅ | Street address |
-| `address_city` | ✅ | ✅ | City |
-| `address_state` | ✅ | ✅ | State/province |
-| `address_postal_code` | ✅ | ✅ | ZIP/postal code |
-| `address_country` | ✅ | ✅ | Country code |
-
-### Optional Fields
-
-| Field | Description |
-|-------|-------------|
-| `address_line2` | Apartment/suite number |
-| `phone` | Phone number |
-| `external_id` | Your internal customer ID |
-| `metadata` | Custom key-value pairs |
+With inbound sync on, Flexprice looks for a customer with External ID `customer_external_123` in this example. If it finds one in the same billing entity, it links the Stripe customer unless that Stripe ID is already mapped. Otherwise, if the External ID is unused, Flexprice creates a customer with that ID.
 
 ## Sync Process Details
 
@@ -233,19 +171,18 @@ graph TD
     I --> K[Process Payment]
 ```
 
-### Stripe → Flexprice Sync Flow (Unchanged)
+### Stripe → Flexprice Sync Flow
 
 ```mermaid
 graph TD
-    A[Webhook Received] --> B[Verify Signature]
-    B --> C[Parse Customer Data]
-    C --> D[Check Existing Flexprice Customer]
-    D --> E{Exists in Flexprice?}
-    E -->|Yes| F[Update Flexprice Customer]
-    E -->|No| G[Create Flexprice Customer]
-    F --> H[Update Metadata]
-    G --> H
-    H --> I[Return 200 Success]
+    A[customer.created] --> B{Customer inbound sync on?}
+    B -->|No| C[Skip event]
+    B -->|Yes| D{Existing flexprice_customer_id?}
+    D -->|Yes| E[Leave customer unchanged]
+    D -->|No| F[Use flexprice_lookup_key or the Stripe customer ID as External ID]
+    F --> G{External ID in use?}
+    G -->|Yes| H[Check billing entity and existing link]
+    G -->|No| I[Create and link customer]
 ```
 
 ## Customer Linking
@@ -258,8 +195,7 @@ Customer linking is maintained through metadata fields:
 ```json
 {
   "metadata": {
-    "stripe_customer_id": "cus_stripe123abc",
-    "stripe_sync_timestamp": "2024-01-20T10:30:00Z"
+    "stripe_customer_id": "cus_stripe123abc"
   }
 }
 ```
@@ -270,85 +206,32 @@ Customer linking is maintained through metadata fields:
   "metadata": {
     "flexprice_customer_id": "cust_1234567890abcdef",
     "flexprice_environment": "prod",
-    "flexprice_sync_timestamp": "2024-01-20T10:30:00Z"
+    "external_id": "customer_external_123"
   }
-}
-```
-
-### Link Verification
-
-You can verify customer links using the API:
-
-**Endpoint:** `GET /api/v1/customers/{customer_id}/integrations`
-
-**Response:**
-```json
-{
-  "customer_id": "cust_1234567890abcdef",
-  "integrations": [
-    {
-      "provider": "stripe",
-      "external_id": "cus_stripe123abc",
-      "sync_status": "linked",
-      "last_sync": "2024-01-20T10:30:00Z"
-    }
-  ]
 }
 ```
 
 ## Duplicate Prevention
 
-### Email-Based Deduplication
+Flexprice does not match a Stripe customer by email. When inbound sync is on, it checks Stripe metadata in this order:
 
-The system prevents duplicate customers using email addresses:
-
-1. **Check Existing**: Look for customers with same email
-2. **Merge Strategy**: Update existing customer with new data
-3. **Link Creation**: Create cross-platform links
-4. **Audit Trail**: Log all sync operations
-
-### External ID Matching
-
-For customers with external IDs:
-
-1. **Priority Matching**: External ID takes precedence over email
-2. **Fallback to Email**: If no external ID match, use email
-3. **Manual Resolution**: Conflicts require manual intervention
-
-## Error Handling
-
-### Common Sync Errors
-
-| Error | Cause | Resolution |
-|-------|-------|------------|
-| "Customer not found" | Invalid customer ID | Verify customer exists |
-| "Email already exists" | Duplicate email in Stripe | Check for existing customer |
-| "Invalid email format" | Malformed email address | Fix email format |
-| "Stripe API error" | Stripe connection issue | Check Stripe credentials |
-
-### Sync Failure Recovery
-
-When sync fails:
-
-1. **Log Error**: Record failure with details
-2. **Retry Logic**: Automatic retry with exponential backoff
-3. **Manual Intervention**: Admin can retry failed syncs
-4. **Notification**: Alert on persistent failures
+1. If `flexprice_customer_id` identifies an existing Flexprice customer, Flexprice skips creation.
+2. Otherwise, Flexprice uses `flexprice_lookup_key` as the External ID. If the key is empty or missing, it uses the Stripe customer ID (`cus_...`).
+3. If Stripe delivers the event again, Flexprice can finish linking an existing customer without creating a duplicate. It does not move an existing link to another customer.
 
 ## Testing Customer Sync
 
-### Test Environment Setup
+### Test a customer import
 
-1. **Test Stripe Account**: Use Stripe test mode
-2. **Test Customers**: Create test customers in Flexprice only
-3. **Webhook Testing**: Use ngrok for local webhook testing
+1. In Stripe test mode, create a customer with a new `flexprice_lookup_key` in its metadata.
+2. Check that Stripe delivered `customer.created` to the webhook endpoint for your test environment.
+3. In Flexprice, look for a customer whose External ID matches the key. If delivery succeeded but no customer appears, check `sync_config.customer.inbound` on that connection. A successful delivery alone does not confirm an import.
 
 ### On-Demand Sync Testing Flow
 
-1. **Create Test Customer**: Add customer in Flexprice (no sync yet)
+1. **Create Test Customer**: Turn off **Push customers** and add a new customer in Flexprice
 2. **Verify No Sync**: Customer should NOT exist in Stripe initially
 3. **Create Payment Link**: Trigger payment link creation
 4. **Verify Auto-Sync**: Customer should now exist in Stripe
 5. **Test Card Payment**: Process card payment with same customer
 6. **Verify Reuse**: Should use existing Stripe customer (no duplicate)
-
