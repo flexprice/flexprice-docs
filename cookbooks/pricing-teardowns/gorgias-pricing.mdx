@@ -1,0 +1,204 @@
+---
+title: "Can Flexprice Handle Gorgias's Pricing?"
+sidebarTitle: "Gorgias Pricing"
+description: "Model Gorgias's Basic Helpdesk ticket pricing in Flexprice"
+---
+
+The Gorgias Basic card shows $90 per month with AI Agent enabled. The breakdown assigns $60 to Helpdesk and $30 to AI Agent. This example isolates the $60 Helpdesk line and calculates what happens when a store exceeds 300 tickets.
+
+<Frame caption="Gorgias monthly plans with AI Agent enabled from the official site, 2026-12-25. Modeled here: Basic Helpdesk ticket pricing.">
+  <img src="/images/pricing-teardowns/gorgias/gorgias-2026-12-25.png" alt="Gorgias Starter, Basic, Pro and Advanced monthly cards with separate Helpdesk and AI Agent charges" />
+</Frame>
+
+[View the official pricing page](https://www.gorgias.com/pricing).
+
+This example covers one full month of Basic Helpdesk using the overage rate in the published 300-ticket example.
+
+The worked bill excludes AI Agent fees, Voice, SMS, legacy contracts, plan changes, merged or split tickets and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid; Tiered pricing |
+| Industry | Ecommerce customer support |
+| Buyer | Growing online stores |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly fee with included tickets and usage overage |
+
+## What Gorgias charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic Helpdesk | $60 per month for 300 tickets | Use one fixed fee and a $0 first slab |
+| Billable ticket | At least one message sent from Helpdesk | Count each eligible ticket once |
+| Excess tickets | $0.40 each in the billing guide example | Apply the rate above 300 |
+
+## Design takeaways
+
+1. **Count the first qualifying reply.** A single ticket can have several replies. Record its ID when the first qualifying message goes out so later replies leave the count unchanged. [Published terms](https://docs.gorgias.com/en-US/how-youre-billed-for-using-gorgias-199385).
+2. **Price automation separately.** A ticket can incur both a ticket fee and an automation fee. Keeping those outcomes in separate meters lets the Helpdesk line reconcile even when the store adds AI Agent. [Published terms](https://docs.gorgias.com/en-US/how-youre-billed-for-using-gorgias-199385).
+
+## How Gorgias's pricing maps to Flexprice
+
+| Gorgias concept | Flexprice configuration |
+| --- | --- |
+| Basic Helpdesk | Fixed monthly price of $60.00 USD in arrears |
+| Billable tickets | Monthly SUM of `tickets`, with 300 included units, then $0.40 per unit billed in arrears |
+
+Confirm the overage rate in Billing and usage for your subscription. Send the full ticket count, including the first 300. The example assumes both lines bill in arrears to reproduce the guide’s end-of-month total. Check the account for the actual collection date.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Gorgias Basic Helpdesk ticket pricing example",
+  "lookup_key": "gorgias_pricing_example",
+  "description": "one full month of Basic Helpdesk using the overage rate in the published 300-ticket example"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Billable tickets**
+
+```json
+{
+  "name": "Billable tickets",
+  "lookup_key": "gorgias_tickets_summary_tickets",
+  "type": "metered",
+  "meter": {
+    "name": "Billable tickets",
+    "event_name": "gorgias_tickets_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "tickets"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Basic Helpdesk**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_gorgias_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Basic Helpdesk",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "60.00",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+**Billable tickets**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_gorgias_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Billable tickets",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_gorgias_tickets_example",
+  "billing_model": "TIERED",
+  "tier_mode": "SLAB",
+  "tiers": [
+    {
+      "up_to": 300,
+      "unit_amount": "0"
+    },
+    {
+      "unit_amount": "0.40"
+    }
+  ]
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_gorgias_example",
+  "plan_id": "plan_gorgias_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_gorgias_base_example",
+    "price_gorgias_tickets_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Billable tickets**
+
+```json
+{
+  "event_name": "gorgias_tickets_summary",
+  "event_id": "evt_gorgias_tickets_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_gorgias_example",
+  "properties": {
+    "tickets": "325"
+  }
+}
+```
+
+## Worked bill
+
+The store replies to 325 distinct tickets. The first 300 add $0. The remaining 25 cost 25 × $0.40 = $10. The January Helpdesk charge is $60 + $10 = **$70.00**. At 300 tickets it is $60, and at 301 it is $60.40.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check both the Helpdesk fee and excess tickets on the closing invoice.
+
+## Pricing sources
+
+- The monthly Basic card separates Helpdesk from AI Agent. [Gorgias pricing](https://www.gorgias.com/pricing).
+- The 300-ticket example charges $60 plus $0.40 per excess ticket. [Gorgias billing guide](https://docs.gorgias.com/en-US/how-youre-billed-for-using-gorgias-199385).
+- Section 6 specifies the payment date shown in the account. [Gorgias service terms](https://www.gorgias.com/legal/terms-of-service).
+
+Pricing checked on 2026-12-25.
+
+## Related guide
+
+[Zendesk pricing](/cookbooks/pricing-teardowns/zendesk-pricing)
