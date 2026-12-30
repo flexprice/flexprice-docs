@@ -3,13 +3,30 @@ title: "Complete a Draft Contract"
 description: "Turn confirmed contract terms into a linked subscription and optional performance obligations through the API"
 ---
 
-Use the Contracts API to set up billing for an existing draft contract. Completing the draft uses the values you send in the request. It does not automatically turn extracted or saved review data into charges.
+Send `POST /v1/contracts/{id}/complete-draft` with subscription write access. Choose how to supply the terms:
 
-If you use the contract review API first, check the `checks` array in the review response. Each item names a step, a field path, and a message, for example when the extracted charges do not add up to the contract value. These items also count toward `to_check`. Extraction reports net-day payment terms such as `30 NET` separately from how often a charge bills. For a 30-day invoice due date at completion, send `payment_terms_type: "DAYS"` and `payment_terms_days: 30`.
+* **Use the saved review** to create and activate the contract and subscription. Omit the request body entirely.
+* **Supply the terms yourself** to control the charges and decide whether to activate. Send a JSON body. An empty object (`{}`) does not select the saved review.
+
+## Complete an uploaded contract from review
+
+[Review the extracted terms](/docs/subscriptions/upload-and-review-contracts#check-and-save-each-step) and resolve the items in `GET /v1/contracts/{id}/validations`. If any remain, completion fails and returns the outstanding validations in the error details.
+
+The following request **starts billing**. To keep the subscription in draft, use the explicit request below instead.
+
+```bash
+curl --request POST \
+  --url "https://us.api.flexprice.io/v1/contracts/${CONTRACT_ID}/complete-draft" \
+  --header "x-api-key: $FLEXPRICE_API_KEY"
+```
+
+If activation fails, check the contract's `associations`. If a subscription is already linked, [retry activation](#activate-a-completed-draft) rather than completing the draft again.
 
 ## Create the linked subscription
 
-Send `POST /v1/contracts/{id}/complete-draft` with subscription write access. The contract must be in draft and cannot already have a linked subscription. Send either an existing `customer_id` or a new `customer`, plus the term dates, currency, and at least one charge. Omit `timezone` to use the customer's billing timezone, or UTC if none is set. If you select an existing customer and send a timezone, it must match that customer's billing timezone.
+The contract must be in draft and cannot already have a linked subscription. Send either an existing `customer_id` or a new `customer`, plus the term dates, currency, and at least one charge. Omit `timezone` to use the customer's billing timezone, or UTC if none is set. If you select an existing customer and send a timezone, it must match that customer's billing timezone.
+
+Extraction reports net-day payment terms such as `30 NET` separately from how often a charge bills. For a 30-day invoice due date, send `payment_terms_type: "DAYS"` and `payment_terms_days: 30`.
 
 Check the customer before completing the draft. If extraction found a legal name, Flexprice can remember it as an alias for the customer you choose. When customer matching is enabled, later contracts with that name can match the same customer. Confirming a different customer for the same name replaces the earlier association.
 
