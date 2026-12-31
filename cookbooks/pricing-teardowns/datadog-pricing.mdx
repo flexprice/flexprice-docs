@@ -1,0 +1,188 @@
+---
+title: "Can Flexprice Handle Datadog's Pricing?"
+sidebarTitle: "Datadog Pricing"
+description: "Model Datadog's Free infrastructure host limit in Flexprice"
+---
+
+Datadog lets a team monitor up to five Basic hosts for free after its trial. The Free tier retains metrics for one day. Store the host limit and the retention window as separate plan entitlements.
+
+<Frame caption="Datadog Infrastructure plans from the official site, 2026-12-31. Modeled here: Free infrastructure host limit.">
+  <img src="/images/pricing-teardowns/datadog/datadog-2026-12-31.png" alt="Datadog Basic, Pro and Enterprise host cards with annual and on-demand rates for the paid Pro and Enterprise plans" />
+</Frame>
+
+<Frame caption="Datadog Free tier FAQ from the official site, 2026-12-31. Modeled here: Free infrastructure host limit.">
+  <img src="/images/pricing-teardowns/datadog/datadog-rates-2026-12-31.png" alt="Datadog Free includes up to five Basic hosts with one day of metric retention after the trial" />
+</Frame>
+
+[View the official pricing page](https://www.datadoghq.com/pricing/).
+
+This example covers the Free infrastructure tier after the trial.
+
+The worked bill excludes paid Basic coverage, Pro, Enterprise, trial access, other monitoring products and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Infrastructure monitoring |
+| Buyer | Teams monitoring small deployments |
+| Sales motion | Self-serve |
+| Billing mechanics | Host capacity and metric retention limits |
+
+## What Datadog charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Host limit | Up to five Basic hosts | Set the host capacity to 5 |
+| Metric retention | One day on Free | Set the retention value to 1 day |
+| Price | No charge | Use a zero-dollar price |
+
+## Design takeaways
+
+1. **Scope retention to the tier.** The general Basic card shows 15 months of retention. The Free FAQ gives a one-day window. Resolve the retention entitlement from the customer’s plan before applying a storage policy. [Published terms](https://www.datadoghq.com/pricing/).
+2. **Check capacity before adding a host.** With five hosts already monitored, a sixth requires a paid upgrade. Compare the proposed host count with the entitlement before enabling monitoring. [Published terms](https://www.datadoghq.com/pricing/).
+
+## How Datadog's pricing maps to Flexprice
+
+| Datadog concept | Flexprice configuration |
+| --- | --- |
+| Free infrastructure | Fixed monthly price of $0.00 USD in advance |
+| Basic host limit | Static entitlement with value `5` |
+| Metric retention in days | Static entitlement with value `1` |
+
+The application checks the number of monitored hosts and enforces the retention window. Static entitlements supply both limits. The monthly test period simply bounds the example.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Datadog Free infrastructure host limit example",
+  "lookup_key": "datadog_pricing_example",
+  "description": "the Free infrastructure tier after the trial"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Basic host limit**
+
+```json
+{
+  "type": "static",
+  "name": "Basic host limit",
+  "lookup_key": "datadog_hosts"
+}
+```
+
+**Metric retention in days**
+
+```json
+{
+  "type": "static",
+  "name": "Metric retention in days",
+  "lookup_key": "datadog_days"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Basic host limit**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_datadog_hosts_example",
+  "entity_id": "plan_datadog_example",
+  "entity_type": "PLAN",
+  "static_value": "5"
+}
+```
+
+**Metric retention in days**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_datadog_days_example",
+  "entity_id": "plan_datadog_example",
+  "entity_type": "PLAN",
+  "static_value": "1"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Free infrastructure**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_datadog_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free infrastructure",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_datadog_example",
+  "plan_id": "plan_datadog_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_datadog_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Four Basic hosts leave 5 − 4 = 1 available slot. A fifth fits, while a sixth exceeds the limit. With four hosts and one day of metric retention, the January total is **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- The Free option after trial includes five Basic hosts and one day of metric retention. [Datadog infrastructure pricing and Free tier FAQ](https://www.datadoghq.com/pricing/).
+
+Pricing checked on 2026-12-31.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)

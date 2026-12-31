@@ -1,0 +1,175 @@
+---
+title: "Can Flexprice Handle HashiCorp's Pricing?"
+sidebarTitle: "HashiCorp Pricing"
+description: "Model HashiCorp's HCP Terraform Standard resource-hours in Flexprice"
+---
+
+HashiCorp lists HCP Terraform Standard from $0.47 per resource per month. It rates usage hourly. A resource that disappears before the end of an hour can still contribute to that hour’s peak.
+
+<Frame caption="HashiCorp Terraform cloud plans from the official site, 2026-12-31. Modeled here: HCP Terraform Standard resource-hours.">
+  <img src="/images/pricing-teardowns/hashicorp/hashicorp-2026-12-31.png" alt="HCP Terraform Essentials, Standard and Premium with monthly starting prices and hourly resource rates" />
+</Frame>
+
+[View the official pricing page](https://www.hashicorp.com/en/pricing?tab=terraform).
+
+This example covers one HCP Terraform Standard organization on pay-as-you-go billing outside HCP Europe.
+
+The worked bill excludes Essentials, Premium, self-managed deployments, trial credits, contracts, other HCP services and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Usage-based |
+| Industry | Infrastructure automation |
+| Buyer | Platform engineering teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Hourly managed resource peaks billed monthly |
+
+## What HashiCorp charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Monthly reference | Standard starts at $0.47 per resource per month | Use the hourly footnote for usage billing |
+| Hourly price | $0.00064 per managed resource-hour | Sum hourly peaks over the month |
+| Payment | First day of the following calendar month | Invoice monthly in arrears |
+
+## Design takeaways
+
+1. **Compute each peak before summing.** If the count rises from 800 to 1,200 and returns to 800 within one hour, that hour contributes 1,200 units. Calculate the organization peak upstream and send one quantity per hour or one combined summary. [Published terms](https://developer.hashicorp.com/terraform/cloud-docs/overview/estimate-cost).
+2. **Keep the hourly precision.** Rounding the unit rate to cents would erase the charge. Pass the decimal string to the price and calculate the invoice from the full resource-hour total. [Published terms](https://www.hashicorp.com/en/pricing?tab=terraform).
+
+## How HashiCorp's pricing maps to Flexprice
+
+| HashiCorp concept | Flexprice configuration |
+| --- | --- |
+| Managed resource-hours | Monthly SUM of `resource_hours`, with $0.00064 per unit billed in arrears |
+
+Use the displayed Standard hourly rate and UTC calendar months for this example. The event contains the sum of hourly peaks. Send it once after the last active hour and omit individual hourly events for the same usage.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "HashiCorp HCP Terraform Standard resource-hours example",
+  "lookup_key": "hashicorp_pricing_example",
+  "description": "one HCP Terraform Standard organization on pay-as-you-go billing outside HCP Europe"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Managed resource-hours**
+
+```json
+{
+  "name": "Managed resource-hours",
+  "lookup_key": "hashicorp_resources_summary_resource_hours",
+  "type": "metered",
+  "meter": {
+    "name": "Managed resource-hours",
+    "event_name": "hashicorp_resources_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "resource_hours"
+    }
+  }
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). Replace each example meter ID with the corresponding returned ID. The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Managed resource-hours**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_hashicorp_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Managed resource-hours",
+  "type": "USAGE",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-01-01T00:00:00Z",
+  "meter_id": "meter_hashicorp_resources_example",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00064"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_hashicorp_example",
+  "plan_id": "plan_hashicorp_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_hashicorp_resources_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Managed resource-hours**
+
+```json
+{
+  "event_name": "hashicorp_resources_summary",
+  "event_id": "evt_hashicorp_resources_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_hashicorp_example",
+  "properties": {
+    "resource_hours": "20000"
+  }
+}
+```
+
+## Worked bill
+
+The first 10 hours peak at 800 resources each. The next 10 peak at 1,200 each. Usage then falls to zero for the rest of January. The total is (10 × 800) + (10 × 1,200) = 20,000 resource-hours. At $0.00064 each, the January charge is **$12.80**, payable February 1.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Inspect the bill for the completed period. The test meter charges only the measured usage.
+
+## Pricing sources
+
+- Standard lists $0.47 per month per resource and an hourly rate of $0.00064. [HashiCorp Terraform pricing](https://www.hashicorp.com/en/pricing?tab=terraform).
+- HashiCorp uses the hourly peak managed resource count. [HashiCorp cost estimation](https://developer.hashicorp.com/terraform/cloud-docs/overview/estimate-cost).
+- Organization owners can select a plan and activate usage tracking in eligible regions. [HashiCorp pay-as-you-go activation](https://developer.hashicorp.com/terraform/cloud-docs/overview/activate-paygo).
+- HCP charges accrued usage on the first day of the next calendar month. [HashiCorp HCP billing](https://developer.hashicorp.com/hcp/docs/hcp/admin/billing/pay-as-you-go).
+
+Pricing checked on 2026-12-31.
+
+## Related guide
+
+[Vercel pricing](/cookbooks/pricing-teardowns/vercel-pricing)

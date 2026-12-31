@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle BigCommerce's Pricing?"
+sidebarTitle: "BigCommerce Pricing"
+description: "Model BigCommerce's monthly Core store fee in Flexprice"
+---
+
+BigCommerce charges $39 a month for a Core store. Sales determine when a store moves to Growth. A store can double its sales and still pay the same fee if it stays within the Core limit.
+
+<Frame caption="BigCommerce monthly store plans from the official site, 2026-12-31. Modeled here: monthly Core store fee.">
+  <img src="/images/pricing-teardowns/bigcommerce/bigcommerce-2026-12-31.png" alt="BigCommerce monthly pricing with Core at $39 alongside Growth, Scale and Performance" />
+</Frame>
+
+[View the official pricing page](https://www.bigcommerce.com/pricing/).
+
+This example covers one Core store paying monthly with only Embedded Payment Providers.
+
+The worked bill excludes Growth, Scale, Performance, annual billing, upgrades, payment processing, additional storefronts, apps, trials and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Ecommerce software |
+| Buyer | Small online merchants |
+| Sales motion | Self-serve |
+| Billing mechanics | Monthly store fee with a trailing sales threshold |
+
+## What BigCommerce charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Core fee | $39 per month | Create one fixed monthly price |
+| Sales limit | Up to $30,000 in trailing 12-month gross merchandise volume (GMV) | Check the store’s reported GMV before renewal |
+| Automatic upgrade | Growth starts at the next billing cycle after crossing the limit | Schedule the plan change separately |
+
+## Design takeaways
+
+1. **Keep the sales history across renewals.** The oldest month drops out when the newest month enters the calculation. Keep a rolling history outside the monthly subscription and use the updated GMV to select the next plan. [Published terms](https://help.bigcommerce.com/hc/en-us/articles/56474429101588-About-BigCommerce-Pricing).
+2. **Check the payment provider.** Orders through Embedded Payment Providers avoid the Open Payment Provider fee. Check provider eligibility before using this single-price setup for a store. [Published terms](https://help.bigcommerce.com/hc/en-us/articles/56474429101588-About-BigCommerce-Pricing).
+
+## How BigCommerce's pricing maps to Flexprice
+
+| BigCommerce concept | Flexprice configuration |
+| --- | --- |
+| Core store | Fixed monthly price of $39.00 USD in advance |
+
+The test assumes advance invoicing on the first day of the month. BigCommerce describes automatic payment but the example uses manual collection to inspect the charge.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "BigCommerce monthly Core store fee example",
+  "lookup_key": "bigcommerce_pricing_example",
+  "description": "one Core store paying monthly with only Embedded Payment Providers"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Core store**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_bigcommerce_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Core store",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "39.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_bigcommerce_example",
+  "plan_id": "plan_bigcommerce_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_bigcommerce_core_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+The store has $12,000 in trailing GMV at the start of January. It finishes the month at $24,000, still below $30,000. One store × $39 = **$39.00** for January.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- The monthly selector shows $39 for Core and a $30,000 trailing sales threshold. [BigCommerce pricing](https://www.bigcommerce.com/pricing/).
+- BigCommerce updates trailing sales monthly and applies automatic upgrades at the next billing cycle. [BigCommerce plan rules](https://help.bigcommerce.com/hc/en-us/articles/56474429101588-About-BigCommerce-Pricing).
+- The saved payment method normally pays store charges automatically. [BigCommerce invoice guide](https://help.bigcommerce.com/hc/en-us/articles/56680775155988-About-Your-BigCommerce-Invoice).
+
+Pricing checked on 2026-12-31.
+
+## Related guide
+
+[Vercel pricing](/cookbooks/pricing-teardowns/vercel-pricing)

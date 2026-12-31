@@ -1,0 +1,132 @@
+---
+title: "Can Flexprice Handle Sumsub's Pricing?"
+sidebarTitle: "Sumsub Pricing"
+description: "Model Sumsub's Basic verification minimum in Flexprice"
+---
+
+Sumsub sets a $149 monthly minimum for Basic user verification. At $1.35 per completed verification, 100 checks cost $135 before the minimum applies. The customer pays $149 for that month.
+
+<Frame caption="Sumsub user verification plans from the official site, 2026-12-31. Modeled here: Basic verification minimum.">
+  <img src="/images/pricing-teardowns/sumsub/sumsub-2026-12-31.png" alt="Sumsub Basic at $1.35 per verification with a $149 minimum alongside Compliance and Custom" />
+</Frame>
+
+[View the official pricing page](https://sumsub.com/pricing/).
+
+This example covers one full production month on self-service Basic with verification spend below the minimum.
+
+The worked bill excludes usage above the minimum, Compliance, custom plans, extra services, trials, partial months and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Hybrid |
+| Industry | Identity verification |
+| Buyer | Businesses verifying new users |
+| Sales motion | Self-serve |
+| Billing mechanics | Per-verification pricing with a monthly minimum |
+
+## What Sumsub charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Basic verification | $1.35 per completed verification | Calculate spend before applying the minimum |
+| Commitment | $149 per month | Use one fixed fee for the minimum |
+| Timing | Normally the first day of the month | Start the test on January 1 |
+
+## Design takeaways
+
+1. **Count completed checks.** An applicant can upload a document and leave. Record a billable verification only once the check completes so abandoned uploads cannot push spend past the minimum. [Published terms](https://docs.sumsub.com/docs/self-service).
+2. **Keep the threshold in dollars.** At 110 checks the spend is $148.50. At 111 it reaches $149.85. Compare spend with the dollar minimum before using the fixed fee because a whole-check allowance would lose the fractional difference. [Published terms](https://sumsub.com/pricing/).
+
+## How Sumsub's pricing maps to Flexprice
+
+| Sumsub concept | Flexprice configuration |
+| --- | --- |
+| Basic monthly minimum | Fixed monthly price of $149.00 USD in advance |
+
+The selector shows 500 checks. This test assumes the displayed rate also applies to the 100 completed checks. Calculate spend outside Flexprice and use this fixed-only configuration when it stays within $149. Higher spend requires separate handling for the excess.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Sumsub Basic verification minimum example",
+  "lookup_key": "sumsub_pricing_example",
+  "description": "one full production month on self-service Basic with verification spend below the minimum"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Basic monthly minimum**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_sumsub_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Basic monthly minimum",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "149.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_sumsub_example",
+  "plan_id": "plan_sumsub_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_sumsub_minimum_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Of 120 applicants, 20 leave after uploading documents. The remaining 100 complete verification. At 100 × $1.35 = $135.00, the commitment adds $14.00 to reach **$149.00**. The fixed price already covers the full amount.
+
+Inspect the opening invoice for the fixed plan fee.
+
+## Pricing sources
+
+- Basic lists $1.35 per verification with a $149 monthly minimum at the displayed volume setting of 500. [Sumsub pricing](https://sumsub.com/pricing/).
+- The monthly commitment sets a spending floor. [Sumsub billing guide](https://docs.sumsub.com/docs/billing).
+- Only completed checks count and normal monthly charges fall on the first day. [Sumsub self-service guide](https://docs.sumsub.com/docs/self-service).
+
+Pricing checked on 2026-12-31.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)
