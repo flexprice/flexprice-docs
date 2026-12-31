@@ -1,0 +1,192 @@
+---
+title: "Can Flexprice Handle Contentsquare's Pricing?"
+sidebarTitle: "Contentsquare Pricing"
+description: "Model Contentsquare's Free session allowance in Flexprice"
+---
+
+Contentsquare Free collects up to 200,000 sessions per calendar month. When the project reaches that limit, collection stops until the next month. A quantity grant tracks how much capacity remains.
+
+<Frame caption="Contentsquare Experience Analytics plans from the official site, 2026-12-31. Modeled here: Free session allowance.">
+  <img src="/images/pricing-teardowns/contentsquare/contentsquare-2026-12-31.png" alt="Contentsquare Free with 200,000 monthly sessions alongside Growth, Pro and Enterprise with yearly pricing selected" />
+</Frame>
+
+[View the official pricing page](https://contentsquare.com/pricing/).
+
+This example covers one Experience Analytics Free project and its monthly session allocation.
+
+The worked bill excludes session replay sampling, data retention, Growth, Pro, Enterprise, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription; Usage-based |
+| Industry | Digital experience analytics |
+| Buyer | Teams analyzing website visits |
+| Sales motion | Self-serve |
+| Billing mechanics | Calendar month session allowance with a collection limit |
+
+## What Contentsquare charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free plan | $0 with one project | Attach a zero-dollar monthly price |
+| Sessions | 200,000 per calendar month | Grant 200,000 units on the first of the month |
+| At capacity | Collection pauses for the rest of the month | Enforce the cutoff in the application |
+
+## Design takeaways
+
+1. **Count a session once.** Session replays sample a subset of collected sessions. Feed the session meter from the collection pipeline so the replay sample cannot understate usage. [Published terms](https://support.contentsquare.com/hc/en-us/articles/49355673591057-Sessions-replays-and-plan-limits).
+2. **Align the reset with the calendar.** A subscription that renews on the fifteenth would span two calendar allocations. Start the test on the first and use the subscription period for the grant. [Published terms](https://support.contentsquare.com/hc/en-us/articles/49355673591057-Sessions-replays-and-plan-limits).
+
+## How Contentsquare's pricing maps to Flexprice
+
+| Contentsquare concept | Flexprice configuration |
+| --- | --- |
+| Collected sessions | Monthly SUM of `sessions` with a 200,000-unit quantity grant |
+| Free project | Fixed monthly price of $0.00 USD in advance |
+
+Assume UTC calendar months. Maintain an atomic session counter at collection time to enforce the cap. Send one summary for the test after deduplicating sessions. The monthly summary alone cannot stop collection in real time.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Contentsquare Free session allowance example",
+  "lookup_key": "contentsquare_pricing_example",
+  "description": "one Experience Analytics Free project and its monthly session allocation"
+}
+```
+
+### Create the metered features
+
+Use `POST /features` to create each [metered feature](/docs/product-catalogue/features/linking-to-plans). Save each returned feature ID for a grant or its meter ID for a usage price.
+
+**Collected sessions**
+
+```json
+{
+  "name": "Collected sessions",
+  "lookup_key": "contentsquare_sessions_summary_sessions",
+  "type": "metered",
+  "meter": {
+    "name": "Collected sessions",
+    "event_name": "contentsquare_sessions_summary",
+    "reset_usage": "BILLING_PERIOD",
+    "aggregation": {
+      "type": "SUM",
+      "field": "sessions"
+    }
+  }
+}
+```
+
+### Track included usage
+
+Attach each [quantity entitlement grant](/docs/product-catalogue/features/entitlement-grants) to the plan with `POST /entitlements`, using the returned feature ID. The `subscription_period` grant follows the monthly subscription period. The meter and grant track capacity without adding a cash charge.
+
+**Collected sessions**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_contentsquare_example",
+  "feature_id": "feat_contentsquare_sessions_example",
+  "feature_type": "metered",
+  "is_enabled": true,
+  "grant_measure": "quantity",
+  "grant_quota": "200000",
+  "grant_duration_unit": "subscription_period"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full January 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month and move the example events inside that month.
+
+**Free project**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_contentsquare_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free project",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-01-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on January 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_contentsquare_example",
+  "plan_id": "plan_contentsquare_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_contentsquare_free_example"
+  ],
+  "start_date": "2027-01-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Report the usage
+
+Send the sample summaries with `POST /events` after the sample timestamps have passed and before the period closes. Set `external_customer_id` to the same value as the customer's `external_id`. Use a unique event ID per summary and reuse both that ID and the original timestamp on retries. See [event idempotency](/docs/event-ingestion/idempotency).
+
+**Collected sessions**
+
+```json
+{
+  "event_name": "contentsquare_sessions_summary",
+  "event_id": "evt_contentsquare_sessions_202701",
+  "timestamp": "2027-01-31T18:00:00Z",
+  "external_customer_id": "account_contentsquare_example",
+  "properties": {
+    "sessions": "196500"
+  }
+}
+```
+
+## Worked bill
+
+Two disjoint batches contain 125,000 and 71,500 sessions. Report 196,500 once. That leaves 200,000 − 196,500 = 3,500 sessions available. January costs **$0.00**.
+
+Confirm that the [events have been processed](/docs/event-ingestion/event-debugger) before the period closes. Check the remaining allowance before the subscription ends. The example uses a zero-dollar advance price and a January test window. No payment is due. Track any limit breaches in the application after processing usage.
+
+## Pricing sources
+
+- Free includes one project and 200,000 monthly sessions for $0. [Contentsquare pricing](https://contentsquare.com/pricing/).
+- Free resets every calendar month and collection stops at the allocation. [Contentsquare session limits](https://support.contentsquare.com/hc/en-us/articles/49355673591057-Sessions-replays-and-plan-limits).
+
+Pricing checked on 2026-12-31.
+
+## Related guide
+
+[Netlify pricing](/cookbooks/pricing-teardowns/netlify-pricing)
