@@ -1,0 +1,137 @@
+---
+title: "Can Flexprice Handle Ramp's Pricing?"
+sidebarTitle: "Ramp Pricing"
+description: "Model Ramp's Free user pricing in Flexprice"
+---
+
+Ramp lists its Free plan at $0 per user per month with unlimited users and cards. A team can track the number of people using the software while keeping the subscription fee at zero.
+
+<Frame caption="Ramp software plans from the official site, 2027-01-01. Modeled here: Free user pricing.">
+  <img src="/images/pricing-teardowns/ramp/ramp-2027-01-01.png" alt="Ramp Free at $0 per user per month with unlimited cards, compared with Plus and Enterprise" />
+</Frame>
+
+[View the official pricing page](https://ramp.com/pricing).
+
+This example covers one team using the core card and expense management software on Ramp Free.
+
+The worked bill excludes Plus, Enterprise, card purchases, banking products, Bill Pay transaction charges, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Per-seat |
+| Industry | Expense management |
+| Buyer | Small finance teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Zero monthly price per user with unlimited cards |
+
+## What Ramp charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| User price | $0 per user per month | Keep a zero-dollar price with the actual team quantity |
+| Cards | Unlimited cards | Omit a card quota |
+| Bill Pay | Fees depend on the payment method | Keep transaction fees outside the user price |
+
+## Design takeaways
+
+1. **Keep people and cards separate.** One employee can have multiple cards. Use the team roster to set the line quantity so issuing another card leaves the user count unchanged. [Published terms](https://support.ramp.com/ramp-pricing-overview/).
+2. **Keep payment fees on their own lines.** The software price stays at zero even when a particular payment method incurs a fee. A broader implementation would track those payments by method before calculating charges. [Published terms](https://support.ramp.com/ramp-pricing-overview/).
+
+## How Ramp's pricing maps to Flexprice
+
+| Ramp concept | Flexprice configuration |
+| --- | --- |
+| Free user | Fixed monthly price of $0.00 USD in advance |
+
+Use twelve users for the full test month. The advance schedule only establishes a test period for the zero-dollar line. The application can keep card counts for operations without imposing a billing limit.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Ramp Free user pricing example",
+  "lookup_key": "ramp_pricing_example",
+  "description": "one team using the core card and expense management software on Ramp Free"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full February 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Free user**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_ramp_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free user",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on February 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_ramp_example",
+  "plan_id": "plan_ramp_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_ramp_user_example"
+  ],
+  "start_date": "2027-02-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-03-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_ramp_user_example",
+      "quantity": "12"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+A team of 12 holds 18 cards. Six more cards bring the total to 24 with the same 12 users. February software charges are 12 × $0 = **$0.00**.
+
+Verify the user quantity even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- Free costs $0 per user per month and includes card controls and expense management. [Ramp plans](https://ramp.com/pricing).
+- Core software includes unlimited users and cards while Bill Pay fees depend on payment method. [Ramp pricing overview](https://support.ramp.com/ramp-pricing-overview/).
+
+Pricing checked on 2027-01-01.
+
+## Related guide
+
+[Netlify pricing](/cookbooks/pricing-teardowns/netlify-pricing)

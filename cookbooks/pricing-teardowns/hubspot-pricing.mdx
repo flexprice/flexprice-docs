@@ -1,0 +1,185 @@
+---
+title: "Can Flexprice Handle HubSpot's Pricing?"
+sidebarTitle: "HubSpot Pricing"
+description: "Model HubSpot's free CRM capacity limits in Flexprice"
+---
+
+HubSpot’s free CRM supports two users and 1,000 contacts. A team can run out of contact space while it still has a user slot available. Model those limits as two independent entitlements.
+
+<Frame caption="HubSpot Free Tools comparison from the official site, 2027-01-01. Modeled here: free CRM capacity limits.">
+  <img src="/images/pricing-teardowns/hubspot/hubspot-2027-01-01.png" alt="HubSpot Free at $0 for up to two users beside Starter with annual payment selected" />
+</Frame>
+
+[View the official pricing page](https://www.hubspot.com/pricing/crm).
+
+This example covers one free CRM account with a shared contact database.
+
+The worked bill excludes Starter, promotional pricing, paid seats, marketing contact charges, credits, other paid hubs and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Customer relationship management |
+| Buyer | Small sales teams |
+| Sales motion | Self-serve |
+| Billing mechanics | Account limits on users and contacts |
+
+## What HubSpot charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Free Tools | $0 per month for up to two users | Set a user limit of 2 |
+| CRM contacts | 1,000 contacts on the free account | Set a contact limit of 1,000 |
+| Duration | No expiration date | Keep both limits in place across months |
+
+## Design takeaways
+
+1. **Check capacity before each import.** A second user can work with the same 1,000 contacts. Check the proposed account total before adding records so inviting a colleague cannot double the contact allowance. [Published terms](https://www.hubspot.com/products/crm).
+2. **Carry the inventory forward.** The free CRM has no expiration date. Compare the stored contact count against a static value each month so a calendar boundary cannot create another 1,000 slots. [Published terms](https://www.hubspot.com/products/crm).
+
+## How HubSpot's pricing maps to Flexprice
+
+| HubSpot concept | Flexprice configuration |
+| --- | --- |
+| Free CRM | Fixed monthly price of $0.00 USD in advance |
+| CRM users | Static entitlement with value `2` |
+| CRM contacts | Static entitlement with value `1000` |
+
+The application checks current users and contacts against the two plan values. The test ends after one month to bound the example. In a continuing account, keep the same values as long as the free plan applies.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "HubSpot free CRM capacity limits example",
+  "lookup_key": "hubspot_pricing_example",
+  "description": "one free CRM account with a shared contact database"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**CRM users**
+
+```json
+{
+  "type": "static",
+  "name": "CRM users",
+  "lookup_key": "hubspot_users"
+}
+```
+
+**CRM contacts**
+
+```json
+{
+  "type": "static",
+  "name": "CRM contacts",
+  "lookup_key": "hubspot_contacts"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**CRM users**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_hubspot_users_example",
+  "entity_id": "plan_hubspot_example",
+  "entity_type": "PLAN",
+  "static_value": "2"
+}
+```
+
+**CRM contacts**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_hubspot_contacts_example",
+  "entity_id": "plan_hubspot_example",
+  "entity_type": "PLAN",
+  "static_value": "1000"
+}
+```
+
+These values stay fixed while the plan applies. The one-month subscription and advance schedule below are test settings for the zero-dollar price. There is no payment to collect.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full February 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Free CRM**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_hubspot_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Free CRM",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "0.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on February 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_hubspot_example",
+  "plan_id": "plan_hubspot_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_hubspot_free_example"
+  ],
+  "start_date": "2027-02-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-03-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+One user manages 940 contacts. An import of 60 new contacts fills all 1,000 slots. A second user fits, but one more new contact would exceed the limit. The February total is **$0.00**.
+
+Check the entitlement values during the test period even if Flexprice skips a zero-value invoice.
+
+## Pricing sources
+
+- Free Tools costs $0 per month for up to two users without a credit card. [HubSpot Free Tools pricing](https://www.hubspot.com/pricing/crm).
+- The free CRM supports two users and 1,000 contacts without an expiration date. [HubSpot CRM overview](https://www.hubspot.com/products/crm).
+
+Pricing checked on 2027-01-01.
+
+## Related guide
+
+[Supabase pricing](/cookbooks/pricing-teardowns/supabase-pricing)
