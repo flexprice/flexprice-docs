@@ -1,0 +1,138 @@
+---
+title: "Can Flexprice Handle Deel's Pricing?"
+sidebarTitle: "Deel Pricing"
+description: "Model Deel's monthly fixed contractor fees in Flexprice"
+---
+
+Deel charges the client $49 per active fixed contract each month. A client with six contractors on one fixed contract each owes $294 in platform fees, regardless of the amounts paid to those contractors.
+
+<Frame caption="Deel hiring plans from the official site, 2027-01-01. Modeled here: monthly fixed contractor fees.">
+  <img src="/images/pricing-teardowns/deel/deel-2027-01-01.png" alt="Deel Hire tab with Contractor starting at $49 per month alongside talent, employment and Contractor of Record options" />
+</Frame>
+
+[View the official pricing page](https://www.deel.com/pricing/).
+
+This example covers one client with six fixed contracts active for all of February, each with a recorded payment.
+
+The worked bill excludes contractor compensation, pay-as-you-go and milestone contracts, dormant contracts, prepaid agreements, other hiring services, partial months and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Contractor management |
+| Buyer | Companies hiring contractors |
+| Sales motion | Hybrid |
+| Billing mechanics | Monthly fee per active fixed contract |
+
+## What Deel charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Fixed contracts | $49 per active contract per month | Use the number of active fixed contracts as the price quantity |
+| Payer | The client pays the subscription fee | Create one customer for the client |
+| Other contracts | Milestones and pay-as-you-go contracts have separate activity rules | Filter by contract type before counting |
+
+## Design takeaways
+
+1. **Use contract IDs to count units.** A client can make multiple payments under one fixed contract. Deduplicate by contract ID before setting the monthly quantity so a second payment leaves the platform fee unchanged. [Published terms](https://help.letsdeel.com/hc/en-gb/articles/4407737725201-How-Much-Does-Deel-Cost).
+2. **Evaluate each contract type separately.** A milestone spanning three months can trigger fees in each month. Keep milestone dates out of the fixed-contract count and evaluate them under their own rules. [Published terms](https://help.letsdeel.com/hc/en-gb/articles/4407737725201-How-Much-Does-Deel-Cost).
+
+## How Deel's pricing maps to Flexprice
+
+| Deel concept | Flexprice configuration |
+| --- | --- |
+| Active fixed contract | Fixed monthly price of $49.00 USD in arrears |
+
+Set the quantity to six on the subscription line. The example assumes monthly invoicing in arrears. Deel describes month-end fee invoices for prepaid customers, but the timing for this client is an assumption.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Deel monthly fixed contractor fees example",
+  "lookup_key": "deel_pricing_example",
+  "description": "one client with six fixed contracts active for all of February, each with a recorded payment"
+}
+```
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full February 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Active fixed contract**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_deel_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Active fixed contract",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "49.00",
+  "invoice_cadence": "ARREAR",
+  "start_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on February 1, 2027 for this example.
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_deel_example",
+  "plan_id": "plan_deel_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_deel_contract_example"
+  ],
+  "start_date": "2027-02-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-03-01T00:00:00Z",
+  "override_line_items": [
+    {
+      "price_id": "price_deel_contract_example",
+      "quantity": "6"
+    }
+  ]
+}
+```
+
+## Worked bill
+
+Five contractors receive one payment each and a sixth receives two. Seven payments map to six active fixed contracts. The February platform fee is 6 × $49 = **$294.00**.
+
+Check the six contract units on the closing invoice.
+
+## Pricing sources
+
+- The Contractor card starts at $49 per contractor per month and offers both a demo and a hiring link. [Deel hiring plans](https://www.deel.com/pricing/).
+- Clients pay $49 per active fixed contract per month and other contract types have distinct activity tests. [Deel contract fee rules](https://help.letsdeel.com/hc/en-gb/articles/4407737725201-How-Much-Does-Deel-Cost).
+- Upfront agreements use credits against eligible fees. [Deel prepaid billing guide](https://help.letsdeel.com/hc/en-gb/articles/22488590138513-About-Prepaid-Billing-Credits-and-Upfront-Billing-For-Clients).
+
+Pricing checked on 2027-01-01.
+
+## Related guide
+
+[Vercel pricing](/cookbooks/pricing-teardowns/vercel-pricing)

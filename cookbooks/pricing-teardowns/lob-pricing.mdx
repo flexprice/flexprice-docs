@@ -1,0 +1,163 @@
+---
+title: "Can Flexprice Handle Lob's Pricing?"
+sidebarTitle: "Lob Pricing"
+description: "Model Lob's monthly Startup platform subscription in Flexprice"
+---
+
+Lob charges $260 a month for its Startup print and mail platform. The plan includes three users. Its recommended volume of 6,250 mailings per month helps customers choose a plan, while printing and postage cost extra.
+
+<Frame caption="Lob direct mail plans from the official site, 2027-01-01. Modeled here: monthly Startup platform subscription.">
+  <img src="/images/pricing-teardowns/lob/lob-2027-01-01.png" alt="Lob Developer, Startup, Growth and Enterprise with three users and a $260 monthly starting price for Startup" />
+</Frame>
+
+[View the official pricing page](https://www.lob.com/pricing).
+
+This example covers one Startup subscription billed monthly with three included users and no mail sent during the test.
+
+The worked bill excludes Developer, Growth, Enterprise, annual billing, partial months, mail pieces, credits, address verification, support fees, add-ons and taxes.
+
+## Pricing profile
+
+| Dimension | Modeled offering |
+| --- | --- |
+| Pricing model | Subscription |
+| Industry | Direct mail automation |
+| Buyer | Teams running mail campaigns |
+| Sales motion | Self-serve |
+| Billing mechanics | Advance monthly platform fee with included users |
+
+## What Lob charges
+
+| Item | Published terms | Flexprice implication |
+| --- | --- | --- |
+| Monthly fee | $260 billed upfront | Charge one subscription in advance |
+| Users | Three included | Attach one static value of 3 |
+| Mail volume | 6,250 mailings per month recommended | Keep this out of entitlement enforcement |
+
+## Design takeaways
+
+1. **Separate access from production costs.** The subscription covers platform access. Mail pieces draw on Lob Credits, so a month with no mail still has the platform fee. Create the recurring price independently of mail volume. [Published terms](https://help.lob.com/account-management/billing).
+2. **Use recommendations for plan selection.** Lob permits sending above the recommended volume. A cap at 6,250 would block legitimate mailings. Use that number to prompt a plan comparison instead. [Published terms](https://help.lob.com/print-and-mail/ready-to-get-started/pricing-details).
+
+## How Lob's pricing maps to Flexprice
+
+| Lob concept | Flexprice configuration |
+| --- | --- |
+| Startup platform | Fixed monthly price of $260.00 USD in advance |
+| Included users | Static entitlement with value `3` |
+
+The customer starts on February 1 to avoid first-month proration. Check the number of users in the application. Keep the subscription quantity at one when the team adds its second or third user.
+
+## Configure the plan and subscription
+
+Use **New environment** in the [environment switcher](/docs/getting-started/cloud#understanding-environments) to create a dedicated test environment. Switch to it and use an [API key](/docs/rbac/manage-api) from that environment for the requests below. Verify that outbound invoice sync and [**Email invoices automatically**](/docs/invoices/email-notifications#turning-on-emails) are off there. Both settings apply to the whole environment.
+
+The requests are illustrative. Create a [plan](/docs/product-catalogue/plans/create) with `POST /plans`. Replace the example IDs in subsequent requests with the IDs returned by your setup.
+
+```json
+{
+  "name": "Lob monthly Startup platform subscription example",
+  "lookup_key": "lob_pricing_example",
+  "description": "one Startup subscription billed monthly with three included users and no mail sent during the test"
+}
+```
+
+### Set the capacity limits
+
+Create each [static feature](/docs/product-catalogue/features/create) with `POST /features`.
+
+**Included users**
+
+```json
+{
+  "type": "static",
+  "name": "Included users",
+  "lookup_key": "lob_users"
+}
+```
+
+Use `POST /entitlements` to [link each value to the plan](/docs/product-catalogue/features/linking-to-plans). Replace the example feature and plan IDs with the IDs returned above.
+
+**Included users**
+
+```json
+{
+  "feature_type": "static",
+  "feature_id": "feat_lob_users_example",
+  "entity_id": "plan_lob_example",
+  "entity_type": "PLAN",
+  "static_value": "3"
+}
+```
+
+These values stay fixed while the plan applies. Set the user capacity independently of the subscription quantity.
+
+### Add the prices
+
+Use `POST /prices` to add the [plan prices](/docs/product-catalogue/plans/pricing). The requests use a full February 2027 test period. If you choose a different month, set both the price and subscription to start at midnight UTC on the first day of the same upcoming month.
+
+**Startup platform**
+
+```json
+{
+  "entity_type": "PLAN",
+  "entity_id": "plan_lob_example",
+  "currency": "usd",
+  "price_unit_type": "FIAT",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "display_name": "Startup platform",
+  "type": "FIXED",
+  "billing_model": "FLAT_FEE",
+  "amount": "260.00",
+  "invoice_cadence": "ADVANCE",
+  "start_date": "2027-02-01T00:00:00Z"
+}
+```
+
+### Create the test subscription
+
+In the same environment, [create a test customer](/api-reference/customers/create-customer) with `POST /customers`. Supply a unique `external_id`, a `name`, and a test email address. Use test addresses for any [contacts assigned to receive invoices](/docs/invoices/email-notifications#sending-invoices-automatically). Use UTC for this example.
+
+To inspect invoices as drafts, turn off [automatic finalization](/docs/settings/settings#automatic-finalization) in the dedicated test environment before creating the active subscription.
+
+Submit the subscription request when the service period begins, at midnight UTC on February 1, 2027 for this example. A future `start_date` alone does not delay the opening invoice. If you finalize it early, Flexprice [caps the issue date at the finalization time](/docs/core-concepts/invoices#setting-invoice-due-dates-and-payment-terms).
+
+Set `end_date` to midnight UTC on the first day of the following month to limit the test to one subscription period. If you move the test to another month, adjust this date along with `start_date`.
+
+Use the customer response's `id` as `customer_id` in `POST /subscriptions`, and attach the returned price IDs with `include_price_ids`. Use `collection_method: "send_invoice"` for [manual payment](/docs/core-concepts/overview#how-do-i-collect-payment).
+
+```json
+{
+  "customer_id": "cust_lob_example",
+  "plan_id": "plan_lob_example",
+  "currency": "usd",
+  "billing_period": "MONTHLY",
+  "billing_period_count": 1,
+  "billing_cycle": "calendar",
+  "include_price_ids": [
+    "price_lob_startup_example"
+  ],
+  "start_date": "2027-02-01T00:00:00Z",
+  "collection_method": "send_invoice",
+  "end_date": "2027-03-01T00:00:00Z"
+}
+```
+
+## Worked bill
+
+Two users invite a third, filling all three included slots. With zero pieces mailed, the opening charge is one Startup subscription × $260 = **$260.00**.
+
+Check the opening invoice for the platform fee and verify the user entitlement separately.
+
+## Pricing sources
+
+- Startup lists three users and a starting fee of $260 per month. [Lob print and mail plans](https://www.lob.com/pricing).
+- Monthly Startup costs $260 and the 6,250 mailing recommendation allows higher volumes. [Lob pricing details](https://help.lob.com/print-and-mail/ready-to-get-started/pricing-details).
+- Platform subscriptions bill upfront and mid-month starts prorate while mail pieces use credits. [Lob billing guide](https://help.lob.com/account-management/billing).
+
+Pricing checked on 2027-01-01.
+
+## Related guide
+
+[Vercel pricing](/cookbooks/pricing-teardowns/vercel-pricing)
